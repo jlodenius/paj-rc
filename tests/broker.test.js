@@ -41,6 +41,28 @@ async function until(predicate) {
   assert.fail('Timed out waiting for broker');
 }
 
+test('the registered Git branch updates without replacing or resyncing the endpoint', async t => {
+  let record = { id: 'main', piSessionId: 'pi', pid: process.pid, role: 'primary', branch: 'before' };
+  const { broker, connect, events } = await fixture(t, {
+    pollIntervalMs: 10, listSessions: async () => [record],
+  });
+  const socket = await connect(base);
+  await until(() => broker.size === 1);
+  const initial = broker.list()[0];
+  assert.equal(initial.branch, 'before', 'branch comes from the matched registry, not the socket handshake');
+  events.length = 0;
+  record = { ...record, branch: 'after' };
+  await until(() => broker.list()[0]?.branch === 'after');
+  assert.deepEqual(events.map(event => event.type), ['sessions']);
+  assert.equal(broker.list()[0].generation, initial.generation);
+  assert.equal(socket.destroyed, false);
+
+  record = { ...record, branch: null };
+  await until(() => broker.list()[0]?.branch === null);
+  assert.equal(broker.list()[0].generation, initial.generation);
+  assert.equal(socket.destroyed, false);
+});
+
 test('Captain badge follows only fresh identity-matched registry capability, never endpoint claims', async t => {
   const token = '019ab311-a8dc-7000-8000-000000000001';
   const identity = { id: 'main', piSessionId: 'pi', pid: process.pid, role: 'primary' };
@@ -103,9 +125,9 @@ test('Captain capability expires even while a registry poll is stuck', async t =
   assert.equal(broker.list()[0]?.captain ?? false, false, 'late stale result cannot revive badge');
 });
 
-test('late registry polls cannot restore Captain capability after a newer validation', async t => {
-  const identity = { id: 'main', piSessionId: 'pi', pid: process.pid, role: 'primary' };
-  const active = { ...identity, captainInspection: '019ab311-a8dc-7000-8000-000000000001',
+test('late registry polls cannot restore old metadata after a newer validation', async t => {
+  const identity = { id: 'main', piSessionId: 'pi', pid: process.pid, role: 'primary', branch: 'new' };
+  const active = { ...identity, branch: 'old', captainInspection: '019ab311-a8dc-7000-8000-000000000001',
     lastHeartbeatMs: Date.now() };
   let reads = 0;
   let finish;
@@ -125,10 +147,12 @@ test('late registry polls cannot restore Captain capability after a newer valida
   });
   await broker.request('main', 'snapshot', {});
   assert.equal(broker.list()[0].captain, false, 'newer request validation observes revocation');
+  assert.equal(broker.list()[0].branch, 'new');
   const oldPoll = finish;
   oldPoll([active]);
   await delay(15);
   assert.equal(broker.list()[0].captain, false, 'older poll cannot overwrite newer validation');
+  assert.equal(broker.list()[0].branch, 'new');
 });
 
 test('broker accepts legacy state and whitelists metadata across registration, events and snapshots', async t => {

@@ -57,6 +57,7 @@ interface Endpoint {
   socket: Socket;
   identity: MainIdentity | null;
   generation: string | null;
+  branch: string | null;
   state: SessionState | null;
   stateSeq: number;
   seq: number;
@@ -269,7 +270,7 @@ export async function startBroker({
     record.id === endpoint.identity.id &&
     record.piSessionId === endpoint.identity.piSessionId &&
     record.pid === endpoint.identity.pid;
-  const updateCaptain = (
+  const updateRegistryMetadata = (
     endpoint: Endpoint,
     record: unknown,
     read = endpoint.registryRead,
@@ -277,7 +278,16 @@ export async function startBroker({
     if (read < endpoint.registryRead) return;
     endpoint.registryRead = read;
     const value = record as
-      { captainInspection?: unknown; lastHeartbeatMs?: unknown } | undefined;
+      | {
+          branch?: unknown;
+          captainInspection?: unknown;
+          lastHeartbeatMs?: unknown;
+        }
+      | undefined;
+    const previousBranch = endpoint.branch;
+    if (typeof value?.branch === "string")
+      endpoint.branch = value.branch.slice(0, 500);
+    else if (value?.branch === null) endpoint.branch = null;
     const heartbeat = value?.lastHeartbeatMs;
     const now = Date.now();
     const captain =
@@ -290,16 +300,16 @@ export async function startBroker({
       heartbeat <= now &&
       now - heartbeat <= 60000;
     endpoint.captainExpiresAt = captain ? heartbeat + 60000 : 0;
-    if (captain !== endpoint.captain) {
-      endpoint.captain = captain;
-      if (endpoints.get(endpoint.identity.id) === endpoint)
-        onEvent("sessions", {});
-    }
+    const changed =
+      captain !== endpoint.captain || endpoint.branch !== previousBranch;
+    endpoint.captain = captain;
+    if (changed && endpoints.get(endpoint.identity.id) === endpoint)
+      onEvent("sessions", {});
   };
   const expireCaptains = () => {
     for (const endpoint of endpoints.values()) {
       if (endpoint.captain && Date.now() > endpoint.captainExpiresAt)
-        updateCaptain(endpoint, undefined);
+        updateRegistryMetadata(endpoint, undefined);
     }
   };
   const validate = async (endpoint: Endpoint) => {
@@ -308,7 +318,7 @@ export async function startBroker({
     const record = Array.isArray(records)
       ? records.find((record) => matches(record, endpoint))
       : undefined;
-    updateCaptain(endpoint, record, read);
+    updateRegistryMetadata(endpoint, record, read);
     return Boolean(record);
   };
   const remove = (endpoint: Endpoint) => {
@@ -340,6 +350,7 @@ export async function startBroker({
       socket,
       identity: null,
       generation: null,
+      branch: null,
       state: null,
       stateSeq: 0,
       seq: 0,
@@ -365,6 +376,10 @@ export async function startBroker({
           throw new Error("An eligible main session registration is required");
         }
         endpoint.identity = frame.identity;
+        endpoint.branch =
+          typeof frame.identity.branch === "string"
+            ? frame.identity.branch.slice(0, 500)
+            : null;
         endpoint.generation = frame.generation;
         endpoint.state = state(frame.state);
         endpoint.stateSeq =
@@ -503,7 +518,7 @@ export async function startBroker({
         const record = Array.isArray(records)
           ? records.find((record) => matches(record, endpoint))
           : undefined;
-        updateCaptain(endpoint, record, read);
+        updateRegistryMetadata(endpoint, record, read);
         if (Date.now() - endpoint.lastSeen > heartbeatTimeoutMs || !record)
           endpoint.socket.destroy();
       }
@@ -538,10 +553,7 @@ export async function startBroker({
             0,
             4096,
           ),
-          branch:
-            typeof endpoint.identity.branch === "string"
-              ? endpoint.identity.branch.slice(0, 500)
-              : null,
+          branch: endpoint.branch,
           state: endpoint.state,
           stateSeq: endpoint.stateSeq,
           captain: endpoint.captain,
