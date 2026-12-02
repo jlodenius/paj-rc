@@ -122,15 +122,18 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await until(() => evaluate('document.querySelector("#key") && document.readyState === "complete"'));
   await until(() => evaluate('navigator.serviceWorker.controller !== null'));
   assert.equal(await evaluate('document.querySelector("#deliver-as").value'), 'steer');
-  assert.equal(await evaluate('document.querySelector("#filter-all")?.getAttribute("aria-pressed")'), 'true');
+  assert.equal(await evaluate('document.querySelector("#filter-recent")?.getAttribute("aria-pressed")'), 'true');
   assert.equal(await evaluate('document.querySelector("#session-filters")?.getAttribute("role")'), 'group');
-  assert.equal(await evaluate('document.querySelector("#session-filters")?.textContent.replace(/\\s+/g, " ").trim()'), 'All / Working / Idle');
+  assert.equal(await evaluate('document.querySelector("#session-filters")?.textContent.replace(/\\s+/g, " ").trim()'), 'Recent / Working / Idle');
   const manifest = await call('Page.getAppManifest');
   assert.deepEqual(manifest.errors, []);
   assert.equal(JSON.parse(manifest.data).display, 'standalone');
   const installability = await call('Page.getInstallabilityErrors');
   assert.deepEqual(installability.installabilityErrors, []);
   await evaluate(`document.querySelector('#key').value = ${JSON.stringify(config.pairingKey)}; document.querySelector('#login-form').requestSubmit(); true`);
+  await until(() => evaluate('document.querySelector("#list-empty").textContent.includes("No recent agents") && !document.querySelector("#workspace").hidden'));
+  assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 0);
+  await evaluate('document.querySelector("#filter-idle").click(); true');
   await until(() => evaluate('document.querySelectorAll(".session-card").length === 1'));
   assert.equal(await evaluate('document.querySelector(".session-card .agent-model").textContent'), 'gpt-6.1-sol');
   assert.equal(await evaluate('document.querySelector(".session-card .agent-context").textContent'), 'context: 200k/500k');
@@ -160,12 +163,19 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
     });
     const other = createConnector({ adapter: { ...adapter, identity: record, generation: randomUUID(),
       state: () => ownState,
+      snapshot() {
+        return { ...adapter.snapshot(), sessionId: record.piSessionId,
+          generation: this.generation, seq: eventSeq, state: ownState, messages: [] };
+      },
       subscribe(listener) { observers.add(listener); return () => observers.delete(listener); } },
     socketPath: paths.socketPath, ensureService: async () => true });
     orderConnectors.push(other);
     other.start();
-    await until(() => evaluate(`document.querySelectorAll('.session-card').length === ${records.length}`));
+    await until(() => evaluate(`document.querySelectorAll('.session-card').length === 1`));
+    await evaluate('document.querySelector(".session-card").click(); true');
   }
+  await evaluate(`document.querySelector('#filter-recent').click(); [...document.querySelectorAll('.session-card')].find(card => card.querySelector('.session-label').textContent === 'Backend').click(); true`);
+  await until(() => evaluate('document.querySelector(".message.paj h2")'));
   await evaluate('document.querySelector("#back").click(); true');
   await until(() => evaluate('getComputedStyle(document.querySelector(".sidebar")).display === "flex"'));
   const cardNames = () => evaluate('[...document.querySelectorAll(".session-label")].map(node => node.textContent)');
@@ -268,7 +278,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
         const range = document.createRange(); range.selectNodeContents(element);
         return range.getBoundingClientRect().left;
       };
-      const all = document.querySelector('#filter-all');
+      const recent = document.querySelector('#filter-recent');
       const filters = [...document.querySelectorAll('.session-filter')];
       const slashes = [...document.querySelectorAll('.filter-separator')];
       const textBounds = element => {
@@ -279,7 +289,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
         targets: filters.every((button, index) => {
           const rect = button.getBoundingClientRect();
           return rect.left >= 0 && (index === filters.length - 1 || rect.right <= filters[index + 1].getBoundingClientRect().left);
-        }), label: textLeft(all), listContent: textLeft(document.querySelector('.session-name-prefix')),
+        }), label: textLeft(recent), listContent: textLeft(document.querySelector('.session-name-prefix')),
         slashes: [...document.querySelectorAll('.filter-separator')].map(node => getComputedStyle(node).fontWeight),
         labels: [...document.querySelectorAll('.session-filter')].map(node => getComputedStyle(node).fontWeight),
         otherPadding: ['filter-working', 'filter-idle'].map(id => getComputedStyle(document.getElementById(id)).paddingInlineStart) };
@@ -288,13 +298,13 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
       `pre-slash text gaps match at ${width}px: ${alignment.gaps}`);
     assert.ok(alignment.gaps.every(gap => gap >= 3 && gap <= 5), 'both pre-slash text gaps stay compact');
     assert.equal(alignment.targets, true, 'touch targets stay on screen without overlapping neighbors');
-    assert.equal(alignment.label, alignment.listContent, `All text aligns with list content at ${width}px`);
+    assert.equal(alignment.label, alignment.listContent, `Recent text aligns with list content at ${width}px`);
     assert.deepEqual(alignment.slashes, ['500', '500']);
     assert.deepEqual(alignment.labels, ['400', '400', '400']);
     assert.deepEqual(alignment.otherPadding, ['4px', '4px']);
   }
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  for (const id of ['filter-all', 'filter-working']) {
+  for (const id of ['filter-recent', 'filter-working']) {
     const edgeTarget = await evaluate(`(() => {
       const rect = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect();
       return { x: rect.left + 1, y: rect.top + rect.height / 2 };
@@ -315,7 +325,8 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
     windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   assert.equal(await evaluate('document.querySelector("#filter-idle").getAttribute("aria-pressed")'), 'true');
-  await until(async () => JSON.stringify(await cardNames()) === JSON.stringify(['Second coordinator', 'Backend']));
+  await until(async () => (await cardNames()).length === 0);
+  assert.match(await evaluate('document.querySelector("#list-empty").textContent'), /No agents outside Recent/);
   const keyboardFilter = await filterPaint('filter-idle');
   assert.equal(keyboardFilter.outline, 'solid');
   assert.equal(keyboardFilter.focusVisible, true);
@@ -327,7 +338,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(await evaluate('document.querySelector("#session-name").textContent'), 'Backend');
   assert.equal(await evaluate('document.querySelector(".message.paj h2").textContent'), 'Agent review');
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await evaluate('document.querySelector(".session-card[aria-current=true]").focus(); true');
+  await evaluate('document.querySelector("#filter-recent").click(); document.querySelector(".session-card[aria-current=true]").focus(); true');
   assert.equal((await cardPaint()).outline, 'solid');
   await call('Emulation.setTouchEmulationEnabled', { enabled: false });
   const desktopCard = await evaluate(`(() => {
@@ -373,7 +384,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(await evaluate('document.querySelector("#session-name").textContent'), 'Backend');
   assert.equal(await evaluate('document.querySelector("#workspace").classList.contains("show-conversation")'), true);
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".conversation")).display'), 'flex');
-  await evaluate('document.querySelector("#filter-all").click(); true');
+  await evaluate('document.querySelector("#filter-recent").click(); true');
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate('document.querySelector("#back").click(); true');
   await until(async () => (await cardNames()).length === 4);
@@ -803,7 +814,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await until(async () => await evaluate('performance.timeOrigin') !== beforeNavigation &&
     (await cardNames()).length === records.length);
   assert.equal(await evaluate('document.querySelector("#refresh")'), null);
-  assert.equal(await evaluate('document.querySelector("#filter-all").getAttribute("aria-pressed")'), 'true');
+  assert.equal(await evaluate('document.querySelector("#filter-recent").getAttribute("aria-pressed")'), 'true');
   await evaluate('document.querySelector(".session-card").click(); true');
   await until(async () => snapshots > beforeReload &&
     await evaluate('!document.querySelector("#prompt").disabled && document.querySelector(".message.paj h2")'));

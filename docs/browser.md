@@ -8,9 +8,11 @@ Select a session and type `/` for loaded extension commands, skills, and prompt 
 loads in bounded pages rather than stopping after 128 entries. Insert a suggestion, add arguments,
 then send. Steering and follow-ups require an explicit choice; uncertain writes are never retried.
 
-Use **All / Working / Idle** to filter the list without changing the selected conversation. Working
-and Idle use the session's explicit busy state; unknown or disconnected status appears only in All.
-Captain sessions remain first within each filtered list.
+**Recent** is the default. It shows live agents you opened or sent a message to from this browser
+in the last hour. **Idle** lists the other sessions, and **Working** lists agents currently working
+regardless of recency. Changing filters doesn't close the conversation. Recent history stays in
+this browser across refreshes and is cleared when you log out. Captain sessions remain first
+within each filtered list.
 
 Extension commands execute immediately, not as steering or follow-ups, and accept text arguments
 only.
