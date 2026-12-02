@@ -32,9 +32,9 @@ guarantee.
 ## Images from the agent
 
 Ask the agent to attach a particular screenshot or image from the project. The
-`paj_rc_send_image` tool accepts PNG, JPEG, or WebP up to 1 MiB. The image appears below the
-conversation; tap it to open it at full size. Pi's terminal shows the project-relative path,
-not an inline image.
+`paj_rc_send_image` tool accepts PNG, JPEG, or WebP up to 1 MiB. The image appears in the
+conversation where it was shared; tap it to open it at full size. Pi's terminal shows the
+project-relative path, not an inline image.
 
 A paired browser can revisit attachments while that RC connection remains live. Attachments are
 kept in memory only, up to eight per session. They aren't saved in Pi history or retained when

@@ -297,8 +297,8 @@ test('finalized message overlays survive later async message_end handlers until 
   await immediate();
   await delay(60);
   assert.deepEqual(h.adapter.snapshot(h.params()).messages, [
-    { id: 'old-identical-text', role: 'assistant', text: 'Final text' },
-    { id: streamedId, role: 'assistant', text: 'Final text' },
+    { id: 'old-identical-text', role: 'assistant', text: 'Final text', timestamp: 1 },
+    { id: streamedId, role: 'assistant', text: 'Final text', timestamp: 2 },
   ]);
   assert.equal(h.emitted.some(frame => frame.event.type === 'reset'), false);
   release();
@@ -325,8 +325,8 @@ test('pending user and tool final messages survive lifecycle resets and reconcil
   h.branch.push({ type: 'message', id: 'user-persisted', message: { ...user, content: 'Transformed user text' } },
     { type: 'message', id: 'tool-persisted', message: { ...tool } });
   assert.deepEqual(h.adapter.snapshot(h.params()).messages, [
-    { id: 'user-persisted', role: 'user', text: 'Transformed user text' },
-    { id: 'tool-persisted', role: 'tool', text: 'read: completed' },
+    { id: 'user-persisted', role: 'user', text: 'Transformed user text', timestamp: 10 },
+    { id: 'tool-persisted', role: 'tool', text: 'read: completed', timestamp: 11 },
   ]);
   h.adapter.close();
 });

@@ -86,6 +86,7 @@ interface ProjectedMessage {
   text: string;
   imageCount?: number;
   customType?: string;
+  timestamp?: number;
 }
 interface Overlay {
   message: ProjectedMessage;
@@ -216,6 +217,9 @@ export function projectMessage(
         id,
         role,
         text,
+        ...(Number.isSafeInteger(message.timestamp)
+          ? { timestamp: message.timestamp }
+          : {}),
         ...(imageCount ? { imageCount } : {}),
         ...(message.role === "custom" && message.customType === "paj-messages"
           ? { customType: "paj-messages" }
@@ -519,16 +523,32 @@ export function createSessionAdapter({
   });
   on("message_start", (event) => {
     if (event.message.role === "assistant")
-      partial = { id: uuid(), role: "assistant", text: "" };
+      partial = {
+        id: uuid(),
+        role: "assistant",
+        text: "",
+        timestamp: event.message.timestamp ?? Date.now(),
+      };
   });
   on("message_update", (event) => {
     const update = event.assistantMessageEvent;
     if (update?.type !== "text_delta" || typeof update.delta !== "string")
       return;
-    partial ??= { id: uuid(), role: "assistant", text: "" };
+    partial ??= {
+      id: uuid(),
+      role: "assistant",
+      text: "",
+      timestamp: event.message?.timestamp ?? Date.now(),
+    };
     const text = update.delta.slice(0, TEXT_LIMIT - partial.text.length);
     partial.text += text;
-    if (text) emit({ type: "delta", messageId: partial.id, text });
+    if (text)
+      emit({
+        type: "delta",
+        messageId: partial.id,
+        text,
+        timestamp: partial.timestamp,
+      });
   });
   on("message_end", (event) => {
     refreshState();
@@ -580,6 +600,7 @@ export function createSessionAdapter({
       message: {
         id: `tool:${event.toolCallId}`,
         role: "tool",
+        timestamp: Date.now(),
         text: `${String(event.toolName).slice(0, 100)}: running`,
       },
     });

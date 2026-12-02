@@ -62,7 +62,9 @@ test('paired browser can fetch an explicitly attached image, never from another 
   const res = await request(base + query, { headers });
   assert.equal(res.status, 200);
   const { attachments } = await res.json();
-  assert.deepEqual(attachments.map(({ id, ...attachment }) => attachment), [{ mimeType: image.mimeType, caption: image.caption }]);
+  assert.equal(attachments.length, 1);
+  assert.ok(Number.isSafeInteger(attachments[0].timestamp));
+  assert.deepEqual(attachments.map(({ id, timestamp, ...attachment }) => attachment), [{ mimeType: image.mimeType, caption: image.caption }]);
   const path = `${base}/${attachments[0].id}`;
   assert.equal((await request(path + query)).status, 401);
   assert.equal((await request(path + '?generation=old', { headers })).status, 404);

@@ -525,10 +525,21 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".session-separator")).color'), 'rgb(239, 83, 80)');
   const sharedImage = await readFile(new URL('../dist/public/icons/icon-192.png', import.meta.url));
   await connector.attachImage({ mimeType: 'image/png', data: sharedImage.toString('base64'), caption: '<b>Agent preview</b>' });
-  await until(() => evaluate('document.querySelector("#attachments img")?.naturalWidth === 192'));
-  assert.equal(await evaluate('document.querySelector("#attachments .photo-caption").textContent'), '<b>Agent preview</b>');
-  assert.equal(await evaluate('document.querySelector("#attachments .photo-caption b") === null'), true);
-  assert.equal(await evaluate('new URL(document.querySelector("#attachments a").href).origin === location.origin'), true);
+  await until(() => evaluate(`[...document.querySelectorAll('#transcript img')].some(img => img.alt === '<b>Agent preview</b>' && img.naturalWidth === 192)`));
+  const followup = { id: 'after-image', role: 'user', text: 'Follow-up after the image', timestamp: Date.now() };
+  nativeSteers.push(followup);
+  emit({ type: 'message', message: followup });
+  await until(() => evaluate('document.querySelector("#messages").textContent.includes("Follow-up after the image")'));
+  const imageOrder = `(() => {
+    const messages = [...document.querySelectorAll('#messages article')];
+    const image = messages.findIndex(message => message.querySelector('img'));
+    const followup = messages.findIndex(message => message.textContent.includes('Follow-up after the image'));
+    return image >= 0 && image < followup;
+  })()`;
+  assert.equal(await evaluate(imageOrder), true, 'the image belongs in the conversation before the follow-up');
+  assert.equal(await evaluate('document.querySelector("#messages .attachment .photo-caption").textContent'), '<b>Agent preview</b>');
+  assert.equal(await evaluate('document.querySelector("#messages .attachment .photo-caption b") === null'), true);
+  assert.equal(await evaluate('new URL(document.querySelector("#messages .attachment a").href).origin === location.origin'), true);
   const pathCandidates = [identity.projectRoot, ...identity.projectRoot.split('/').filter(Boolean)
     .map((_, index, parts) => `../${parts.slice(index + 1).join('/')}`).slice(0, -1)];
   for (const width of [320, 390, 768]) {
@@ -670,7 +681,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
     assert.equal(submissions[index + 1].deliverAs, 'steer');
   }
   nativeSteers.push({ id: 'native-steer-one', role: 'user', text: 'First steer' });
-  emit({ type: 'message', message: nativeSteers[0] });
+  emit({ type: 'message', message: nativeSteers.at(-1) });
   await until(() => evaluate('[...document.querySelectorAll(".message.steering .message-role")].some(node => node.textContent === "Steering")'));
   assert.equal(await evaluate('[...document.querySelectorAll(".message-text")].filter(node => node.textContent === "First steer").length'), 1);
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".message.steering")).color !== getComputedStyle(document.querySelector(".message.user:not(.steering)")).color'), true);
@@ -796,6 +807,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await evaluate('document.querySelector(".session-card").click(); true');
   await until(async () => snapshots > beforeReload &&
     await evaluate('!document.querySelector("#prompt").disabled && document.querySelector(".message.paj h2")'));
+  await until(() => evaluate(imageOrder));
   await evaluate('document.querySelector("#prompt").focus(); true');
   assert.equal(await evaluate('document.querySelector("#session-name").textContent'), 'Backend');
   assert.equal(exceptions.length, 0);

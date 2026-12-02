@@ -114,6 +114,7 @@ let authenticated = false;
 let imageUploads = false;
 let imageAttachments = false;
 let attachmentRead = 0;
+let chatImages: { timestamp: number; node: HTMLElement }[] = [];
 let photos: Photo[] = [];
 let preparingPhotos = false;
 let photoError = "";
@@ -829,9 +830,9 @@ function selectSession(session: Session | null, { reveal = true } = {}) {
   notice();
   if (reveal)
     $("workspace").classList.toggle("show-conversation", Boolean(session));
+  clearAttachments();
   renderSessions();
   renderTranscript();
-  clearAttachments();
   if (session) {
     refreshSnapshot();
     void refreshAttachments();
@@ -840,9 +841,7 @@ function selectSession(session: Session | null, { reveal = true } = {}) {
 
 function clearAttachments() {
   attachmentRead++;
-  const panel = $("attachments");
-  panel.replaceChildren();
-  panel.hidden = true;
+  chatImages = [];
 }
 
 async function refreshAttachments() {
@@ -853,7 +852,7 @@ async function refreshAttachments() {
   const query = `?generation=${encodeURIComponent(generation)}`;
   try {
     const { attachments } = await api<{
-      attachments: { id: string; caption: string }[];
+      attachments: { id: string; caption: string; timestamp: number }[];
     }>(route + query);
     if (
       version !== attachmentRead ||
@@ -863,10 +862,15 @@ async function refreshAttachments() {
     )
       return;
     const items = attachments
-      .filter((item) => /^[0-9a-f-]{36}$/u.test(item.id))
+      .filter(
+        (item) =>
+          /^[0-9a-f-]{36}$/u.test(item.id) &&
+          Number.isSafeInteger(item.timestamp),
+      )
+      .sort((a, b) => a.timestamp - b.timestamp)
       .map((item) => {
         const article = document.createElement("article");
-        article.className = "message assistant";
+        article.className = "message assistant attachment";
         const title = document.createElement("h3");
         title.className = "message-role";
         title.textContent = "Assistant · Image";
@@ -886,17 +890,15 @@ async function refreshAttachments() {
           caption.textContent = item.caption;
           article.append(caption);
         }
-        return article;
+        return { timestamp: item.timestamp, node: article };
       });
-    const panel = $("attachments");
-    const viewport = $("transcript");
-    const nearBottom =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 100;
-    panel.replaceChildren(...items);
-    panel.hidden = !items.length;
-    if (nearBottom) viewport.scrollTop = viewport.scrollHeight;
+    chatImages = items;
+    renderTranscript();
   } catch {
-    if (version === attachmentRead) clearAttachments();
+    if (version === attachmentRead) {
+      clearAttachments();
+      renderTranscript();
+    }
   }
 }
 
@@ -1083,7 +1085,29 @@ function renderTranscript() {
     }
     return article;
   });
-  $("messages").replaceChildren(...nodes);
+  const oldest = transcript.hasMore
+    ? transcript.messages[0]?.timestamp
+    : undefined;
+  const images = chatImages.filter(
+    ({ timestamp }) => oldest === undefined || timestamp >= oldest,
+  );
+  const timeline: HTMLElement[] = [];
+  let nextImage = 0;
+  for (const [index, node] of nodes.entries()) {
+    const message = messages[index];
+    const time = message.id.startsWith("submission:")
+      ? Infinity
+      : message.timestamp;
+    while (
+      time !== undefined &&
+      nextImage < images.length &&
+      images[nextImage].timestamp <= time
+    )
+      timeline.push(images[nextImage++].node);
+    timeline.push(node);
+  }
+  timeline.push(...images.slice(nextImage).map(({ node }) => node));
+  $("messages").replaceChildren(...timeline);
   $("welcome").hidden = Boolean(selected);
   $("older").hidden = !selected || !transcript.hasMore;
   renderHeader();

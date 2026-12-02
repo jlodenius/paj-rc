@@ -62,6 +62,7 @@ interface Attachment {
   id: string;
   caption: string;
   mimeType: string;
+  timestamp: number;
   bytes: Buffer;
 }
 interface Endpoint {
@@ -437,6 +438,7 @@ export async function startBroker({
                 id,
                 caption: image.caption,
                 mimeType: image.mimeType,
+                timestamp: Date.now(),
                 bytes,
               });
               ok = true;
@@ -639,7 +641,12 @@ export async function startBroker({
       }
       return {
         attachments: [...endpoint.attachments.values()].map(
-          ({ id, caption, mimeType }) => ({ id, caption, mimeType }),
+          ({ id, caption, mimeType, timestamp }) => ({
+            id,
+            caption,
+            mimeType,
+            timestamp,
+          }),
         ),
       };
     },

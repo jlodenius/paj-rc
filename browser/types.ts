@@ -20,6 +20,7 @@ export interface Message {
   text: string;
   imageCount?: number;
   customType?: string;
+  timestamp?: number;
   steering?: boolean;
   observed?: boolean;
   submissionStatus?: SubmissionStatus;
@@ -48,7 +49,7 @@ export interface Envelope {
   event:
     | { type: "state"; state: SessionState }
     | { type: "message"; message: Message }
-    | { type: "delta"; messageId: string; text: string }
+    | { type: "delta"; messageId: string; text: string; timestamp?: number }
     | { type: "reset" };
 }
 export interface Session {

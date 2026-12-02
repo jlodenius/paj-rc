@@ -44,7 +44,14 @@ export function applyEvent(transcript: Transcript, envelope: Envelope) {
       (message) => message.id === event.messageId,
     );
     if (!message) {
-      message = { id: event.messageId, role: "assistant", text: "" };
+      message = {
+        id: event.messageId,
+        role: "assistant",
+        text: "",
+        ...(Number.isSafeInteger(event.timestamp)
+          ? { timestamp: event.timestamp }
+          : {}),
+      };
       transcript.messages.push(message);
     }
     message.text += event.text;
