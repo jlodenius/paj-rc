@@ -197,7 +197,10 @@ function webpDimensions(bytes: Buffer) {
   return dimensions;
 }
 
-export function validateImages(value: unknown): ImageAttachment[] {
+export function validateImages(
+  value: unknown,
+  imageByteLimit = MAX_IMAGE_BYTES,
+): ImageAttachment[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) invalid();
   if (value.length > MAX_IMAGES) invalid("Too many image attachments", 413);
@@ -212,14 +215,14 @@ export function validateImages(value: unknown): ImageAttachment[] {
       !image.data.length
     )
       invalid();
-    if (image.data.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3))
+    if (image.data.length > 4 * Math.ceil(imageByteLimit / 3))
       invalid("Image attachment is too large", 413);
     if (image.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data))
       invalid();
     const bytes = Buffer.from(image.data, "base64");
     if (bytes.toString("base64") !== image.data) invalid();
     total += bytes.length;
-    if (bytes.length > MAX_IMAGE_BYTES || total > MAX_TOTAL_IMAGE_BYTES)
+    if (bytes.length > imageByteLimit || total > MAX_TOTAL_IMAGE_BYTES)
       invalid("Image attachments are too large", 413);
     const dimensions =
       image.mimeType === "image/png"

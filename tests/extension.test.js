@@ -27,6 +27,7 @@ function harness({ configured = true, managed = null, mode = 'tui', role = 'prim
       on(event, fn) { bus.on(event, fn); return () => bus.off(event, fn); } },
     on(event, fn) { events.set(event, fn); },
     registerCommand(name, command) { commands.set(name, command); },
+    registerTool() {},
     async exec(command, args, options) {
       executions.push({ command, args, options });
       const result = execute ? await execute() : { code: 0, killed: false, stdout: 'SECRET', stderr: 'SECRET' };

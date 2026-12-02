@@ -55,6 +55,7 @@ interface ApiResponse {
   csrfToken?: string;
   sessions?: Session[];
   imageUploads?: boolean;
+  imageAttachments?: boolean;
 }
 
 if (globalThis.isSecureContext && globalThis.navigator?.serviceWorker) {
@@ -111,6 +112,8 @@ let listResnapshotNeeded = false;
 let commandListVersion = 0;
 let authenticated = false;
 let imageUploads = false;
+let imageAttachments = false;
+let attachmentRead = 0;
 let photos: Photo[] = [];
 let preparingPhotos = false;
 let photoError = "";
@@ -488,6 +491,8 @@ function showLogin() {
   closeCommandMenu();
   authenticated = false;
   imageUploads = false;
+  imageAttachments = false;
+  clearAttachments();
   stream?.close();
   stream = null;
   connected = false;
@@ -561,6 +566,14 @@ function start() {
   source.addEventListener("resync", () => {
     if (stream === source) refreshSessions(true);
   });
+  source.addEventListener("attachments", (event) => {
+    if (stream !== source || !selected) return;
+    try {
+      const scope = JSON.parse(event.data);
+      if (scope.id === selected.id && scope.generation === selected.generation)
+        void refreshAttachments();
+    } catch {}
+  });
   source.addEventListener("session", (event) => {
     if (stream !== source) return;
     let envelope: Envelope;
@@ -632,6 +645,7 @@ async function refreshSessions(resnapshot = false) {
     const resnapshotSelected = listResnapshotNeeded;
     listResnapshotNeeded = false;
     imageUploads = data.imageUploads === true;
+    imageAttachments = data.imageAttachments === true;
     const previous = new Map(sessions.map((session) => [session.id, session]));
     sessions = data.sessions.map((session) => {
       const pending = pendingSessionStates.get(
@@ -663,7 +677,10 @@ async function refreshSessions(resnapshot = false) {
         if (changed) selectSession(next, { reveal: false });
         else {
           selected = next;
-          if (resnapshotSelected) refreshSnapshot();
+          if (resnapshotSelected) {
+            refreshSnapshot();
+            void refreshAttachments();
+          }
         }
       }
     }
@@ -814,7 +831,73 @@ function selectSession(session: Session | null, { reveal = true } = {}) {
     $("workspace").classList.toggle("show-conversation", Boolean(session));
   renderSessions();
   renderTranscript();
-  if (session) refreshSnapshot();
+  clearAttachments();
+  if (session) {
+    refreshSnapshot();
+    void refreshAttachments();
+  }
+}
+
+function clearAttachments() {
+  attachmentRead++;
+  const panel = $("attachments");
+  panel.replaceChildren();
+  panel.hidden = true;
+}
+
+async function refreshAttachments() {
+  if (!selected || !authenticated || !imageAttachments) return;
+  const { id, generation } = selected;
+  const version = ++attachmentRead;
+  const route = `/api/sessions/${encodeURIComponent(id)}/attachments`;
+  const query = `?generation=${encodeURIComponent(generation)}`;
+  try {
+    const { attachments } = await api<{
+      attachments: { id: string; caption: string }[];
+    }>(route + query);
+    if (
+      version !== attachmentRead ||
+      !authenticated ||
+      selected?.id !== id ||
+      selected.generation !== generation
+    )
+      return;
+    const items = attachments
+      .filter((item) => /^[0-9a-f-]{36}$/u.test(item.id))
+      .map((item) => {
+        const article = document.createElement("article");
+        article.className = "message assistant";
+        const title = document.createElement("h3");
+        title.className = "message-role";
+        title.textContent = "Assistant · Image";
+        const link = document.createElement("a");
+        link.href = `${route}/${item.id}${query}`;
+        link.target = "_blank";
+        link.rel = "noopener";
+        const image = document.createElement("img");
+        image.src = link.href;
+        image.alt = item.caption || "Image shared by the agent";
+        image.loading = "lazy";
+        link.append(image);
+        article.append(title, link);
+        if (item.caption) {
+          const caption = document.createElement("div");
+          caption.className = "photo-caption";
+          caption.textContent = item.caption;
+          article.append(caption);
+        }
+        return article;
+      });
+    const panel = $("attachments");
+    const viewport = $("transcript");
+    const nearBottom =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 100;
+    panel.replaceChildren(...items);
+    panel.hidden = !items.length;
+    if (nearBottom) viewport.scrollTop = viewport.scrollHeight;
+  } catch {
+    if (version === attachmentRead) clearAttachments();
+  }
 }
 
 async function refreshSnapshot() {

@@ -1,4 +1,6 @@
 import { createConnection } from "node:net";
+import { randomUUID } from "node:crypto";
+import type { validateAttachment } from "./attachments.js";
 
 import type { Socket } from "node:net";
 import type { createSessionAdapter } from "./session.js";
@@ -38,6 +40,7 @@ export function createConnector({
   let retryMs = retryInitialMs;
   let attempt = 0;
   let unsubscribe: () => unknown;
+  let attachment: { id: string; finish(error?: string): void } | undefined;
 
   const status = (value: string) => {
     try {
@@ -123,6 +126,15 @@ export function createConnector({
             heartbeat.unref?.();
             continue;
           }
+          if (frame?.type === "attachment-result") {
+            if (attachment?.id === frame.id)
+              attachment.finish(
+                frame.ok === true
+                  ? undefined
+                  : "Paj RC did not accept the image",
+              );
+            continue;
+          }
           if (
             frame?.type !== "request" ||
             typeof frame.id !== "string" ||
@@ -156,6 +168,9 @@ export function createConnector({
       current.on("close", () => {
         if (socket !== current) return;
         socket = undefined;
+        attachment?.finish(
+          "Image delivery is unconfirmed; check the app before retrying",
+        );
         acknowledged = false;
         clearInterval(heartbeat);
         clearTimeout(handshake);
@@ -168,6 +183,34 @@ export function createConnector({
     }
   }
   return {
+    attachImage(image: ReturnType<typeof validateAttachment>) {
+      if (!acknowledged || !adapter.eligible() || attachment)
+        return Promise.reject(
+          new Error("Paj RC is not ready to attach an image"),
+        );
+      return new Promise<void>((resolve, reject) => {
+        const id = randomUUID();
+        const timer = setTimeout(
+          () =>
+            attachment?.finish(
+              "Image delivery is unconfirmed; check the app before retrying",
+            ),
+          5000,
+        );
+        timer.unref();
+        attachment = {
+          id,
+          finish(error) {
+            clearTimeout(timer);
+            attachment = undefined;
+            if (error) reject(new Error(error));
+            else resolve();
+          },
+        };
+        if (!send({ type: "attach-image", id, image }))
+          attachment?.finish("Paj RC could not send the image");
+      });
+    },
     start() {
       if (!stopped) return;
       stopped = false;
@@ -186,6 +229,9 @@ export function createConnector({
       retryTimer = undefined;
       unsubscribe?.();
       acknowledged = false;
+      attachment?.finish(
+        "Image delivery is unconfirmed; check the app before retrying",
+      );
       socket?.destroy();
       socket = undefined;
     },

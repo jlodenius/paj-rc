@@ -307,6 +307,7 @@ export async function startDaemon(
         return json(response, 200, {
           sessions: broker.list(),
           imageUploads: true,
+          imageAttachments: true,
         });
       }
       if (request.method === "GET" && path === "/api/events") {
@@ -335,6 +336,24 @@ export async function startDaemon(
           response.destroy();
         });
         return;
+      }
+      const imageRoute = path.match(
+        /^\/api\/sessions\/([a-zA-Z0-9-]{1,128})\/attachments(?:\/([0-9a-f-]{36}))?$/,
+      );
+      if (imageRoute && request.method === "GET") {
+        const result = await broker.attachments(
+          imageRoute[1],
+          url.searchParams.get("generation"),
+          imageRoute[2],
+        );
+        if ("bytes" in result) {
+          response.writeHead(200, {
+            "Content-Type": result.mimeType,
+            "Content-Length": result.bytes.length,
+          });
+          return response.end(result.bytes);
+        }
+        return json(response, 200, result);
       }
       const route = path.match(
         /^\/api\/sessions\/([a-zA-Z0-9-]{1,128})\/(snapshot|commands|prompt|image-prompt|abort)$/,

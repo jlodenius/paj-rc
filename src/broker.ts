@@ -1,6 +1,11 @@
 import { createServer, createConnection } from "node:net";
 import { mkdir, chmod, lstat, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import {
+  MAX_ATTACHMENTS_PER_SESSION,
+  MAX_ATTACHMENTS_TOTAL_BYTES,
+  validateAttachment,
+} from "./attachments.js";
 import { readFrames, writeFrame, isMain } from "./protocol.js";
 import {
   MAX_COMMAND_NAME_LENGTH,
@@ -53,8 +58,15 @@ interface Pending {
   resolve: (result: Result) => void;
   reject: (error: Error) => void;
 }
+interface Attachment {
+  id: string;
+  caption: string;
+  mimeType: string;
+  bytes: Buffer;
+}
 interface Endpoint {
   socket: Socket;
+  attachments: Map<string, Attachment>;
   identity: MainIdentity | null;
   generation: string | null;
   branch: string | null;
@@ -348,6 +360,7 @@ export async function startBroker({
     socket.setTimeout(heartbeatTimeoutMs, () => socket.destroy());
     const endpoint: Endpoint = {
       socket,
+      attachments: new Map(),
       identity: null,
       generation: null,
       branch: null,
@@ -400,6 +413,45 @@ export async function startBroker({
         throw new Error("Session registration is superseded");
       endpoint.lastSeen = Date.now();
       if (frame.type === "heartbeat") return;
+      if (frame.type === "attach-image") {
+        if (typeof frame.id !== "string" || !/^[0-9a-f-]{36}$/u.test(frame.id))
+          throw new Error("Invalid attachment request");
+        let ok = false;
+        try {
+          const image = validateAttachment(frame.image);
+          const bytes = Buffer.from(image.data, "base64");
+          if (
+            (await validate(endpoint)) &&
+            endpoints.get(endpoint.identity.id) === endpoint &&
+            !closed &&
+            !socket.destroyed &&
+            endpoint.attachments.size < MAX_ATTACHMENTS_PER_SESSION
+          ) {
+            let total = bytes.length;
+            for (const live of endpoints.values())
+              for (const attachment of live.attachments.values())
+                total += attachment.bytes.length;
+            if (total <= MAX_ATTACHMENTS_TOTAL_BYTES) {
+              const id = randomUUID();
+              endpoint.attachments.set(id, {
+                id,
+                caption: image.caption,
+                mimeType: image.mimeType,
+                bytes,
+              });
+              ok = true;
+            }
+          }
+        } catch {}
+        if (!socket.destroyed)
+          writeFrame(socket, { type: "attachment-result", id: frame.id, ok });
+        if (ok)
+          onEvent("attachments", {
+            id: endpoint.identity.id,
+            generation: endpoint.generation,
+          });
+        return;
+      }
       if (frame.type === "response") {
         const pending = endpoint.pending.get(frame.id);
         if (!pending) return;
@@ -558,6 +610,38 @@ export async function startBroker({
           stateSeq: endpoint.stateSeq,
           captain: endpoint.captain,
         }));
+    },
+    async attachments(
+      id: string,
+      generation: string | null,
+      attachmentId?: string,
+    ) {
+      const endpoint = endpoints.get(id);
+      if (
+        !generation ||
+        !endpoint ||
+        endpoint.generation !== generation ||
+        endpoint.socket.destroyed ||
+        !(await validate(endpoint)) ||
+        endpoints.get(id) !== endpoint ||
+        endpoint.socket.destroyed
+      )
+        throw new RemoteError(
+          "unavailable",
+          "Image session is unavailable",
+          404,
+        );
+      if (attachmentId) {
+        const attachment = endpoint.attachments.get(attachmentId);
+        if (!attachment)
+          throw new RemoteError("unavailable", "Image is unavailable", 404);
+        return attachment;
+      }
+      return {
+        attachments: [...endpoint.attachments.values()].map(
+          ({ id, caption, mimeType }) => ({ id, caption, mimeType }),
+        ),
+      };
     },
     async request(id: string, method: string, params: Record<string, unknown>) {
       const endpoint = endpoints.get(id);

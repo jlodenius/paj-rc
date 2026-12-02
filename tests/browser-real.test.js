@@ -523,6 +523,12 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   }
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".session-separator")).color'), 'rgb(239, 83, 80)');
+  const sharedImage = await readFile(new URL('../dist/public/icons/icon-192.png', import.meta.url));
+  await connector.attachImage({ mimeType: 'image/png', data: sharedImage.toString('base64'), caption: '<b>Agent preview</b>' });
+  await until(() => evaluate('document.querySelector("#attachments img")?.naturalWidth === 192'));
+  assert.equal(await evaluate('document.querySelector("#attachments .photo-caption").textContent'), '<b>Agent preview</b>');
+  assert.equal(await evaluate('document.querySelector("#attachments .photo-caption b") === null'), true);
+  assert.equal(await evaluate('new URL(document.querySelector("#attachments a").href).origin === location.origin'), true);
   const pathCandidates = [identity.projectRoot, ...identity.projectRoot.split('/').filter(Boolean)
     .map((_, index, parts) => `../${parts.slice(index + 1).join('/')}`).slice(0, -1)];
   for (const width of [320, 390, 768]) {
