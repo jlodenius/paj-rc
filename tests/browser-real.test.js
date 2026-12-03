@@ -558,7 +558,21 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(await evaluate(imageOrder), true, 'the image belongs in the conversation before the follow-up');
   assert.equal(await evaluate('document.querySelector("#messages .attachment .photo-caption").textContent'), '<b>Agent preview</b>');
   assert.equal(await evaluate('document.querySelector("#messages .attachment .photo-caption b") === null'), true);
-  assert.equal(await evaluate('new URL(document.querySelector("#messages .attachment a").href).origin === location.origin'), true);
+  const conversationUrl = await evaluate('location.href');
+  await evaluate(`(() => {
+    const preview = document.querySelector('#messages .attachment button');
+    preview?.focus();
+    preview?.click();
+    return true;
+  })()`);
+  assert.equal(await evaluate('document.querySelector("#image-viewer")?.open ?? false'), true,
+    'tapping the thumbnail opens a preview inside the paired app');
+  await until(() => evaluate('document.querySelector("#image-viewer img").naturalWidth > 0'));
+  assert.equal(await evaluate('new URL(document.querySelector("#image-viewer img").src).origin === location.origin'), true);
+  assert.equal(await evaluate('location.href'), conversationUrl);
+  await evaluate('document.querySelector("#close-image").click(); true');
+  await until(() => evaluate('!document.querySelector("#image-viewer").open && !document.querySelector("#image-viewer img").hasAttribute("src")'));
+  assert.equal(await evaluate('document.activeElement === document.querySelector("#messages .attachment button")'), true);
   const pathCandidates = [identity.projectRoot, ...identity.projectRoot.split('/').filter(Boolean)
     .map((_, index, parts) => `../${parts.slice(index + 1).join('/')}`).slice(0, -1)];
   for (const width of [320, 390, 768]) {

@@ -864,10 +864,22 @@ function selectSession(session: Session | null, { reveal = true } = {}) {
   }
 }
 
+function imageViewer() {
+  return $("image-viewer") as HTMLDialogElement;
+}
+
 function clearAttachments() {
   attachmentRead++;
   chatImages = [];
+  const viewer = imageViewer();
+  if (viewer.open) viewer.close();
 }
+
+$("close-image").onclick = () => imageViewer().close();
+imageViewer().onclose = () => {
+  if (!imageViewer().open)
+    ($("full-image") as HTMLImageElement).removeAttribute("src");
+};
 
 async function refreshAttachments() {
   if (!selected || !authenticated || !imageAttachments) return;
@@ -899,16 +911,22 @@ async function refreshAttachments() {
         const title = document.createElement("h3");
         title.className = "message-role";
         title.textContent = "Assistant · Image";
-        const link = document.createElement("a");
-        link.href = `${route}/${item.id}${query}`;
-        link.target = "_blank";
-        link.rel = "noopener";
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.className = "attachment-preview";
         const image = document.createElement("img");
-        image.src = link.href;
+        image.src = `${route}/${item.id}${query}`;
         image.alt = item.caption || "Image shared by the agent";
         image.loading = "lazy";
-        link.append(image);
-        article.append(title, link);
+        preview.setAttribute("aria-label", `Enlarge image: ${image.alt}`);
+        preview.onclick = () => {
+          const full = $("full-image") as HTMLImageElement;
+          full.alt = image.alt;
+          full.src = image.src;
+          imageViewer().showModal();
+        };
+        preview.append(image);
+        article.append(title, preview);
         if (item.caption) {
           const caption = document.createElement("div");
           caption.className = "photo-caption";
