@@ -130,6 +130,11 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(JSON.parse(manifest.data).display, 'standalone');
   const installability = await call('Page.getInstallabilityErrors');
   assert.deepEqual(installability.installabilityErrors, []);
+  assert.deepEqual(await evaluate(`(() => {
+    const title = document.querySelector('#login h1');
+    return [title.textContent, parseFloat(getComputedStyle(title).fontSize) > 23,
+      document.querySelector('#login p:not(.error)') === null];
+  })()`), ['# paj-rc', true, true]);
   await evaluate(`document.querySelector('#key').value = ${JSON.stringify(config.pairingKey)}; document.querySelector('#login-form').requestSubmit(); true`);
   await until(() => evaluate('document.querySelector("#list-empty").textContent.includes("No recent agents") && !document.querySelector("#workspace").hidden'));
   assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 0);

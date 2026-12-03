@@ -302,9 +302,7 @@ textarea:focus { border-color: var(--accent); }
 .composer-hint { margin-top: 12px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .login { display: grid; place-items: center; min-height: 100dvh; padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
 .login-card { display: flex; flex-direction: column; width: 100%; max-width: 470px; }
-.login-card .brand { margin-bottom: 56px; }
-.login-card h1 { font-size: clamp(30px, 5vw, 44px); letter-spacing: -1.5px; line-height: 1.2; }
-.login-card p { margin: 24px 0 32px; color: var(--muted); font-size: 13px; }
+.login-card .brand { margin-bottom: 32px; font-size: clamp(30px, 5vw, 38px); line-height: 1.2; }
 .login-card label { margin-bottom: 10px; font-size: 12px; }
 .login-card input { min-height: 50px; margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); color: var(--text); font-size: 16px; }
 .login-card small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
@@ -338,7 +336,6 @@ textarea:focus { border-color: var(--accent); }
   textarea { min-height: 80px; padding: 12px; }
   .welcome { padding: clamp(20px, 8dvh, 70px) 0; }
   .welcome h2 { font-size: 28px; }
-  .login-card .brand { margin-bottom: 40px; }
 }
 @media (max-height: 600px) {
   .conversation-header { min-height: 0; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 8px; }

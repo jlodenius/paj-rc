@@ -1,6 +1,6 @@
 const worker = self as unknown as ServiceWorkerGlobalScope;
 const CACHE_PREFIX = "paj-remote-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v12`;
+const CACHE_NAME = `${CACHE_PREFIX}v13`;
 const SHELL_PATHS = new Set([
   "/",
   "/app.js",
