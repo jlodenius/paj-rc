@@ -22,6 +22,7 @@ interface SessionState {
   editorBusy: boolean;
   terminalRequired: boolean;
   supportsImages?: boolean;
+  lastWorkAt?: number;
   runId: string | null;
   model?: Record<string, string> | null;
   context?: { tokens: number | null; contextWindow: number } | null;
@@ -155,6 +156,11 @@ function state(value: SessionState) {
     ...(model !== undefined ? { model } : {}),
     ...(context !== undefined ? { context } : {}),
     runId: value.runId,
+    ...(Number.isSafeInteger(value.lastWorkAt) &&
+    value.lastWorkAt > 0 &&
+    value.lastWorkAt <= Date.now()
+      ? { lastWorkAt: value.lastWorkAt }
+      : {}),
     ...(typeof value.supportsImages === "boolean"
       ? { supportsImages: value.supportsImages }
       : {}),

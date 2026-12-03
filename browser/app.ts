@@ -92,37 +92,11 @@ let captainSynced = false;
 let sessionsSynced = false;
 let sessionFilter: SessionFilter = "recent";
 const sessionFilters: SessionFilter[] = ["recent", "working", "idle"];
-const recentKey = "paj-rc.recent-sessions.v1";
 const recentWindow = 60 * 60 * 1000;
-const interactions = new Map<string, number>();
 let recentExpiry: ReturnType<typeof setTimeout>;
-
 try {
-  const saved = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
-  if (Array.isArray(saved)) {
-    const now = Date.now();
-    for (const entry of saved.slice(-128))
-      if (
-        Array.isArray(entry) &&
-        typeof entry[0] === "string" &&
-        /^[a-zA-Z0-9-]{1,128}$/u.test(entry[0]) &&
-        Number.isSafeInteger(entry[1]) &&
-        entry[1] <= now &&
-        now - entry[1] < recentWindow
-      )
-        interactions.set(entry[0], entry[1]);
-  }
+  localStorage.removeItem("paj-rc.recent-sessions.v1");
 } catch {}
-
-function rememberInteraction(id: string) {
-  interactions.delete(id);
-  interactions.set(id, Date.now());
-  while (interactions.size > 128)
-    interactions.delete(interactions.keys().next().value);
-  try {
-    localStorage.setItem(recentKey, JSON.stringify([...interactions]));
-  } catch {}
-}
 let sessions: Session[] = [];
 const pendingSessionStates = new Map<
   string,
@@ -750,21 +724,28 @@ function renderSessions() {
   clearTimeout(recentExpiry);
   const now = Date.now();
   let expires = Infinity;
-  for (const [id, at] of interactions) {
-    if (at > now || now - at >= recentWindow) interactions.delete(id);
-    else expires = Math.min(expires, at + recentWindow);
-  }
+  const visible = sessions.filter((session) => {
+    if (sessionFilter !== "recent")
+      return (
+        currentStatus && session.state?.busy === (sessionFilter === "working")
+      );
+    const at = session.state?.lastWorkAt;
+    if (
+      !Number.isSafeInteger(at) ||
+      at <= 0 ||
+      at > now ||
+      now - at >= recentWindow
+    )
+      return false;
+    expires = Math.min(expires, at + recentWindow);
+    return true;
+  });
   if (
     typeof window !== "undefined" &&
     sessions.length &&
     Number.isFinite(expires)
   )
     recentExpiry = setTimeout(renderSessions, expires - now);
-  const visible = sessions.filter((session) => {
-    if (sessionFilter === "working")
-      return currentStatus && session.state?.busy === true;
-    return interactions.has(session.id) === (sessionFilter === "recent");
-  });
   const ordered = visible.sort(
     (left, right) =>
       Number(right.captain === true) - Number(left.captain === true),
@@ -809,10 +790,7 @@ function renderSessions() {
       detail,
       metadataRow(session.state, session.model),
     );
-    button.onclick = () => {
-      rememberInteraction(session.id);
-      selectSession(session);
-    };
+    button.onclick = () => selectSession(session);
     return button;
   });
   $("sessions").replaceChildren(...nodes);
@@ -820,14 +798,12 @@ function renderSessions() {
   empty.hidden = visible.length !== 0;
   const message =
     sessionFilter === "recent"
-      ? "No recent agents. Choose Idle to find other sessions."
-      : sessionFilter === "working"
-        ? currentStatus
+      ? "No recent agents. Choose Idle or Working to find other sessions."
+      : !currentStatus
+        ? "Session status is unavailable."
+        : sessionFilter === "working"
           ? "No working main agents."
-          : "Session status is unavailable. Choose Recent or Idle to see known sessions."
-        : sessions.length
-          ? "No agents outside Recent."
-          : "No main sessions online. Open Pi on your computer to get started.";
+          : "No idle main agents.";
   if (empty.textContent !== message) empty.textContent = message;
   fitProjectPaths();
 }
@@ -1251,10 +1227,6 @@ $("login-form").onsubmit = async (event) => {
 $("logout").onclick = async () => {
   try {
     await api("/api/logout", {});
-    interactions.clear();
-    try {
-      localStorage.removeItem(recentKey);
-    } catch {}
     showLogin();
   } catch (error) {
     notice(`Could not confirm logout: ${error.message}`);
@@ -1339,10 +1311,6 @@ $("composer").onsubmit = async (event) => {
         deliverAs,
       },
     );
-    if (authenticated && version === selectionVersion) {
-      rememberInteraction(id);
-      renderSessions();
-    }
     if (result.command) submissionFeedback.forget(scope, requestId);
     else if (steering) submissionFeedback.update(scope, requestId, "submitted");
     if (version === selectionVersion) {

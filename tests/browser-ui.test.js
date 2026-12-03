@@ -251,10 +251,10 @@ test('activity filters follow live busy state, retain Captain order and never ch
   const choose = filter => elements.get(`filter-${filter}`).onclick();
   const pressed = filter => elements.get(`filter-${filter}`).getAttribute('aria-pressed');
   const sequences = new Map();
-  const update = (index, busy) => {
+  const update = (index, busy, lastWorkAt = sessions[index].state.lastWorkAt) => {
     const seq = (sequences.get(index) || 0) + 1;
     sequences.set(index, seq);
-    sessions[index].state = { busy, runId: null };
+    sessions[index].state = { busy, runId: null, lastWorkAt };
     source.listeners.session({ data: JSON.stringify({ id: sessions[index].id,
       generation: sessions[index].generation, seq, event: { type: 'state', state: sessions[index].state } }) });
   };
@@ -269,17 +269,21 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.equal(pressed('idle'), 'false');
     assert.deepEqual(names(), []);
     choose('idle');
-    assert.deepEqual(names(), ['IdleCaptain', 'WorkingCaptain', 'WorkFirst', 'Unknown', 'IdleSecond', 'Pending']);
-    elements.get('sessions').children[2].onclick();
+    assert.deepEqual(names(), ['IdleCaptain', 'IdleSecond']);
+    choose('working');
+    elements.get('sessions').children[1].onclick();
     await settle();
     elements.get('prompt').value = 'Keep my draft';
     choose('working');
     assert.deepEqual(names(), ['WorkingCaptain', 'WorkFirst', 'Pending']);
     assert.deepEqual([pressed('recent'), pressed('working'), pressed('idle')], ['false', 'true', 'false']);
     choose('recent');
-    assert.deepEqual(names(), ['WorkFirst']);
+    assert.deepEqual(names(), [], 'opening a conversation is not work');
+    update(0, true, Date.now());
+    update(1, false, Date.now());
+    assert.deepEqual(names(), ['IdleCaptain', 'WorkFirst']);
     choose('idle');
-    assert.deepEqual(names(), ['IdleCaptain', 'WorkingCaptain', 'Unknown', 'IdleSecond', 'Pending']);
+    assert.deepEqual(names(), ['IdleCaptain', 'IdleSecond']);
     assert.equal(elements.get('session-name').textContent, 'WorkFirst');
     assert.match(elements.get('messages').textContent, /Keep this conversation/);
     choose('working');
@@ -293,7 +297,7 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.equal(elements.get('list-empty').hidden, false);
     assert.match(elements.get('list-empty').textContent, /No working/);
     choose('idle');
-    const idleNames = ['IdleCaptain', 'WorkingCaptain', 'Unknown', 'IdleSecond', 'Pending'];
+    const idleNames = ['IdleCaptain', 'WorkingCaptain', 'WorkFirst', 'IdleSecond', 'Pending'];
     assert.deepEqual(names(), idleNames);
     source.listeners.sessions();
     await settle();
@@ -301,9 +305,9 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.deepEqual(names(), idleNames);
     source.onerror();
     assert.equal(pressed('idle'), 'true');
-    assert.deepEqual(names(), idleNames, 'Idle remains usable without live activity');
+    assert.deepEqual(names(), [], 'cached status does not establish that agents are idle');
     choose('recent');
-    assert.deepEqual(names(), ['WorkFirst']);
+    assert.deepEqual(names(), ['IdleCaptain', 'WorkFirst']);
     choose('idle');
     source.onopen();
     await settle();
@@ -313,7 +317,7 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.match(elements.get('messages').textContent, /Keep this conversation/);
     assert.equal(elements.get('prompt').value, 'Keep my draft');
     for (const index of [0, 1, 3, 4, 5]) update(index, true);
-    assert.deepEqual(names(), idleNames);
+    assert.deepEqual(names(), []);
     choose('working');
     assert.equal(names().length, 5);
     failList = true;
@@ -323,14 +327,13 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.deepEqual(names(), [], 'failed list refresh cannot classify cached sessions as working');
     assert.match(elements.get('list-empty').textContent, /status.*unavailable/i);
     choose('recent');
-    assert.deepEqual(names(), ['WorkFirst']);
+    assert.deepEqual(names(), ['IdleCaptain', 'WorkFirst']);
     const clock = Date.now;
     try {
       Date.now = () => clock() + 60 * 60 * 1000;
       choose('recent');
       assert.deepEqual(names(), []);
-      choose('idle');
-      assert.ok(names().includes('WorkFirst'));
+      assert.equal(elements.get('session-name').textContent, 'WorkFirst');
     } finally { Date.now = clock; }
     assert.equal(elements.get('prompt').value, 'Keep my draft');
   } finally { Object.assign(globalThis, globals); }
@@ -339,8 +342,8 @@ test('activity filters follow live busy state, retain Captain order and never ch
 test('Captain sessions sort first stably and badges follow activation, revocation and reconnect', async () => {
   const globals = { document: globalThis.document, fetch: globalThis.fetch, EventSource: globalThis.EventSource };
   const elements = new Map();
-  const session = { id: 'captain', name: 'Main', generation: 'generation', state: {}, captain: true };
-  const ordinary = { ...session, id: 'ordinary', name: 'Captain by name only', captain: undefined };
+  const session = { id: 'captain', name: 'Main', generation: 'generation', state: { busy: false, lastWorkAt: Date.now() }, captain: true };
+  const ordinary = { ...session, id: 'ordinary', name: 'Captain by name only', state: { busy: false }, captain: undefined };
   const listed = [ordinary, session];
   const titles = () => elements.get('sessions').children.map(card => card.children[0].children
     .filter(child => child.className !== 'session-name-prefix')
@@ -366,7 +369,7 @@ test('Captain sessions sort first stably and badges follow activation, revocatio
       data = { sessions: structuredClone(listed) };
       if (holdList) await new Promise(resolve => { pendingList = resolve; });
     } else if (url.endsWith('/snapshot')) data = { generation: 'generation', seq: 0,
-      state: {}, messages: [], hasMore: false };
+      state: session.state, messages: [], hasMore: false };
     else throw new Error(`Unexpected URL: ${url}`);
     return { ok: true, json: async () => structuredClone(data) };
   };
@@ -399,8 +402,8 @@ test('Captain sessions sort first stably and badges follow activation, revocatio
     source.listeners.sessions();
     await settle();
     elements.get('filter-idle').onclick();
-    assert.deepEqual(titles(), ['Second main Captain', 'Captain by name only', 'Last ordinary'],
-      'Captains precede ordinary sessions outside Recent');
+    assert.deepEqual(titles(), ['Main Captain', 'Second main Captain', 'Captain by name only', 'Last ordinary'],
+      'Captains precede ordinary sessions in Idle');
     elements.get('filter-recent').onclick();
     assert.equal(elements.get('session-name').textContent, 'Main Captain', 'sorting preserves selection');
     listed.splice(2);
@@ -443,8 +446,8 @@ test('remote commands load every catalog page, execute extensions immediately an
   const globals = { document: globalThis.document, fetch: globalThis.fetch, EventSource: globalThis.EventSource };
   const elements = new Map();
   const sessions = [
-    { id: 'main', generation: 'main-gen', name: 'Main', state: { busy: true, runId: 'run' } },
-    { id: 'other', generation: 'other-gen', name: 'Other', state: {} },
+    { id: 'main', generation: 'main-gen', name: 'Main', state: { busy: true, runId: 'run', lastWorkAt: Date.now() } },
+    { id: 'other', generation: 'other-gen', name: 'Other', state: { busy: false, lastWorkAt: Date.now() } },
   ];
   const revision = 'a'.repeat(64);
   const commands = Array.from({ length: 128 }, (_, i) => ({ name: `skill:s${i}`, source: 'skill' }));
@@ -497,7 +500,6 @@ test('remote commands load every catalog page, execute extensions immediately an
     await import(`../dist/public/app.js?commands=${Date.now()}`);
     await settle();
     source.onopen();
-    elements.get('filter-idle').onclick();
     await settle();
     elements.get('sessions').children[0].onclick();
     await settle();
@@ -522,7 +524,7 @@ test('remote commands load every catalog page, execute extensions immediately an
     source.listeners.resync();
     await settle();
     const oldPage = resolvePage;
-    elements.get('sessions').children[0].onclick();
+    elements.get('sessions').children[1].onclick();
     await settle();
     oldPage(page);
     await settle();
@@ -541,10 +543,10 @@ test('browser subscribes before snapshot, reconciles buffered deltas, and never 
   let imageUploads = true;
   const session = {
     id: 'paj-id', name: 'Test main', generation: 'generation', projectRoot: '/project', branch: 'main',
-    state: { busy: true, runId: 'run', supportsImages: true },
+    state: { busy: true, runId: 'run', supportsImages: true, lastWorkAt: Date.now() },
   };
   const other = { ...session, id: 'other-id', name: 'Other main', generation: 'other-generation',
-    state: { busy: true, runId: 'other-run' } };
+    state: { busy: true, runId: 'other-run', lastWorkAt: Date.now() } };
   globalThis.document = {
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, new Element());
@@ -585,11 +587,10 @@ test('browser subscribes before snapshot, reconciles buffered deltas, and never 
     assert.equal(source.url, '/api/events');
     assert.equal(requests.length, 1);
     source.onopen();
-    elements.get('filter-idle').onclick();
     await settle();
     source.listeners.session({ data: JSON.stringify({ id: 'other-id', generation: 'other-generation',
       seq: 1, event: { type: 'state', state: {
-        busy: false, runId: null, editorBusy: false, terminalRequired: false,
+        busy: false, runId: null, editorBusy: false, terminalRequired: false, lastWorkAt: Date.now(),
       } } }) });
     assert.match(elements.get('sessions').children[1].children[2].textContent, /Ready/);
     source.onerror();
@@ -678,7 +679,7 @@ test('browser subscribes before snapshot, reconciles buffered deltas, and never 
     session.state = { busy: true, runId: null, editorBusy: false, terminalRequired: false };
     source.listeners.sessions();
     await settle();
-    elements.get('filter-recent').onclick();
+    elements.get('filter-working').onclick();
     assert.match(elements.get('sessions').children[0].children[2].textContent, /Awaiting Pi confirmation/);
     source.listeners.session({ data: JSON.stringify({
       id: 'paj-id', generation: 'generation', seq: 8,
@@ -764,7 +765,7 @@ test('browser subscribes before snapshot, reconciles buffered deltas, and never 
     await settle();
     assert.equal(elements.get('attach-photo').disabled, true);
     assert.match(elements.get('photo-status').textContent, /Update the service/);
-    elements.get('filter-idle').onclick();
+    elements.get('filter-recent').onclick();
     elements.get('sessions').children[0].onclick();
     await settle();
     resolveSnapshot({ generation: 'other-generation', seq: 0, state: other.state, messages: [], hasMore: false });

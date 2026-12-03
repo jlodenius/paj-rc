@@ -12,7 +12,7 @@ function harness(options = {}) {
   let editorBusy = false;
   let identity = { id: 'paj', piSessionId: 'pi', pid: 123, role: 'primary', name: 'Main' };
   const reservations = new Set();
-  const branch = [];
+  const branch = [...(options.history ?? [])];
   const ctx = { mode: 'tui', hasUI: true, model: { input: ['text', 'image'] }, isIdle: () => idle,
     sessionManager: { getSessionId: () => 'pi', getBranch: () => branch },
     abort: () => calls.push('abort') };
@@ -51,6 +51,26 @@ function harness(options = {}) {
       return adapter.prompt(params({ requestId: 'request', text: 'Hello', deliverAs: 'reject', ...extra }));
     } };
 }
+
+test('work recency comes from Pi runs and persisted assistant or tool output, not human input or reads', () => {
+  const prior = Date.now() - 15000;
+  const h = harness({ history: [
+    { type: 'message', id: 'tool', message: { role: 'toolResult', timestamp: prior, toolName: 'read' } },
+    { type: 'message', id: 'user', message: { role: 'user', timestamp: prior + 1000, content: 'hello' } },
+    { type: 'custom_message', id: 'notice', timestamp: prior + 2000, display: true },
+  ] });
+  assert.equal(h.adapter.state().lastWorkAt, prior);
+  h.adapter.snapshot(h.params());
+  h.event('message_end', { message: { role: 'user', content: 'hello again' } });
+  h.event('before_agent_start');
+  assert.equal(h.adapter.state().lastWorkAt, prior);
+  h.event('agent_start');
+  assert.ok(h.adapter.state().lastWorkAt > prior);
+  h.event('agent_settled');
+  assert.equal(h.emitted.filter(frame => frame.event.type === 'state').at(-1).event.state.lastWorkAt,
+    h.adapter.state().lastWorkAt);
+  h.adapter.close();
+});
 
 test('eligibility requires live matching main TUI and rejects all inherited child metadata', () => {
   const h = harness();

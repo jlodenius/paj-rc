@@ -353,6 +353,24 @@ export function createSessionAdapter({
   let metadataImmediate: ReturnType<typeof setImmediate>;
   let reconcileTimer: ReturnType<typeof setTimeout>;
   let reconcileDelay = 25;
+  let observedRun = false;
+  let lastWorkAt: number | undefined;
+  const now = Date.now();
+  for (const entry of ctx.sessionManager.getBranch()) {
+    const message = entry.type === "message" ? entry.message : undefined;
+    const timestamp = message?.timestamp;
+    if (
+      (message?.role === "assistant" || message?.role === "toolResult") &&
+      Number.isSafeInteger(timestamp) &&
+      timestamp > 0 &&
+      timestamp <= now &&
+      timestamp > (lastWorkAt ?? 0)
+    )
+      lastWorkAt = timestamp;
+  }
+  const recordWork = () => {
+    lastWorkAt = Date.now();
+  };
 
   const eligible = () =>
     !closed &&
@@ -366,6 +384,7 @@ export function createSessionAdapter({
   const state = () => ({
     busy: !ctx.isIdle() || leases.size > 0,
     runId,
+    ...(lastWorkAt !== undefined ? { lastWorkAt } : {}),
     editorBusy: Boolean(paj.getSnapshot().editorBusy),
     terminalRequired: terminalDepth > 0,
     supportsImages:
@@ -491,11 +510,15 @@ export function createSessionAdapter({
     emit({ type: "state", state: state() });
   });
   on("agent_start", () => {
+    observedRun = true;
+    recordWork();
     if (!runId) runId = uuid();
     releaseLeases();
     emit({ type: "state", state: state() });
   });
   on("agent_settled", () => {
+    if (observedRun) recordWork();
+    observedRun = false;
     reconcileFinalized();
     releaseLeases();
     runId = null;
@@ -551,6 +574,11 @@ export function createSessionAdapter({
       });
   });
   on("message_end", (event) => {
+    if (
+      event.message.role === "assistant" ||
+      event.message.role === "toolResult"
+    )
+      recordWork();
     refreshState();
     deferState();
     const message = projectMessage(
@@ -595,6 +623,8 @@ export function createSessionAdapter({
     emit({ type: "reset" });
   });
   on("tool_execution_start", (event) => {
+    recordWork();
+    refreshState();
     emit({
       type: "message",
       message: {

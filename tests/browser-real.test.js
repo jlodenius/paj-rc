@@ -142,6 +142,11 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await until(() => evaluate('document.querySelector(".session-card .agent-model").textContent === "gpt-6-astra"'));
   await evaluate('document.querySelector(".session-card").click(); true');
   await until(() => evaluate('!document.querySelector("#prompt").disabled && document.querySelector(".message.paj")'));
+  await evaluate('document.querySelector("#filter-recent").click(); true');
+  assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 0, 'opening is not work');
+  state.lastWorkAt = Date.now();
+  emit({ type: 'state', state: { ...state } });
+  await until(() => evaluate('document.querySelectorAll(".session-card").length === 1'));
   const worker = { ...identity, id: randomUUID(), piSessionId: randomUUID(),
     name: 'paj-captain', projectRoot: '/projects/paj-captain' };
   const coordinator = { ...identity, id: randomUUID(), piSessionId: randomUUID(),
@@ -171,8 +176,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
     socketPath: paths.socketPath, ensureService: async () => true });
     orderConnectors.push(other);
     other.start();
-    await until(() => evaluate(`document.querySelectorAll('.session-card').length === 1`));
-    await evaluate('document.querySelector(".session-card").click(); true');
+    await until(() => evaluate(`document.querySelectorAll('.session-card').length === ${records.length}`));
   }
   await evaluate(`document.querySelector('#filter-recent').click(); [...document.querySelectorAll('.session-card')].find(card => card.querySelector('.session-label').textContent === 'Backend').click(); true`);
   await until(() => evaluate('document.querySelector(".message.paj h2")'));
@@ -325,8 +329,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
     windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   assert.equal(await evaluate('document.querySelector("#filter-idle").getAttribute("aria-pressed")'), 'true');
-  await until(async () => (await cardNames()).length === 0);
-  assert.match(await evaluate('document.querySelector("#list-empty").textContent'), /No agents outside Recent/);
+  await until(async () => JSON.stringify(await cardNames()) === JSON.stringify(['Second coordinator', 'Backend']));
   const keyboardFilter = await filterPaint('filter-idle');
   assert.equal(keyboardFilter.outline, 'solid');
   assert.equal(keyboardFilter.focusVisible, true);

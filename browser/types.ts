@@ -9,6 +9,7 @@ export interface SessionState {
   editorBusy?: boolean;
   terminalRequired?: boolean;
   supportsImages?: boolean;
+  lastWorkAt?: number;
   model?: { id: string; provider: string; name?: string } | null;
   context?: { tokens: number | null; contextWindow: number } | null;
 }
