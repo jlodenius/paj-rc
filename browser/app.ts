@@ -103,6 +103,9 @@ const pendingSessionStates = new Map<
   { seq: number; state: SessionState }
 >();
 let selected: Session | null = null;
+const promptLimit = 16000;
+const draftLimit = 32;
+const promptDrafts = new Map<string, { text: string }>();
 let transcript = createTranscript();
 let selectionVersion = 0;
 let snapshotVersion = 0;
@@ -143,6 +146,18 @@ function closeCommandMenu() {
   $("prompt").removeAttribute("aria-activedescendant");
 }
 
+function savePromptDraft(id: string, text: string) {
+  const previous = promptDrafts.get(id);
+  if (previous?.text === text) return previous;
+  promptDrafts.delete(id);
+  if (!text || text.length > promptLimit) return;
+  const draft = { text };
+  promptDrafts.set(id, draft);
+  if (promptDrafts.size > draftLimit)
+    promptDrafts.delete(promptDrafts.keys().next().value);
+  return draft;
+}
+
 function chooseCommand(command: Command, version: number) {
   const input = $("prompt");
   if (
@@ -157,13 +172,14 @@ function chooseCommand(command: Command, version: number) {
     return;
   const result = insertCommand(input.value, command.name);
   if (!result) return;
-  if (result.text.length > 16000) {
+  if (result.text.length > promptLimit) {
     notice(
       "Command would exceed the message limit. Shorten the arguments first.",
     );
     return;
   }
   input.value = result.text;
+  savePromptDraft(selected.id, result.text);
   input.focus();
   input.setSelectionRange(result.cursor, result.cursor);
   commandsDismissed = true;
@@ -492,6 +508,7 @@ function connectionWarning(message = "") {
 }
 
 function showLogin() {
+  promptDrafts.clear();
   clearPhotos();
   submissionFeedback.clear();
   closeCommandMenu();
@@ -839,11 +856,12 @@ function statusText(state: SessionState = {}) {
 }
 
 function selectSession(session: Session | null, { reveal = true } = {}) {
-  if (
-    selected?.id !== session?.id ||
-    selected?.generation !== session?.generation
-  )
-    clearPhotos();
+  const switched = selected?.id !== session?.id;
+  if (switched || selected?.generation !== session?.generation) clearPhotos();
+  if (switched) {
+    $("prompt").value = (session && promptDrafts.get(session.id)?.text) || "";
+    commandsDismissed = false;
+  }
   selectionVersion++;
   commandListVersion++;
   selected = session;
@@ -1258,6 +1276,7 @@ for (const filter of sessionFilters) {
 }
 $("back").onclick = () => $("workspace").classList.remove("show-conversation");
 $("prompt").oninput = () => {
+  if (selected) savePromptDraft(selected.id, $("prompt").value);
   commandsDismissed = false;
   renderControls();
 };
@@ -1299,6 +1318,7 @@ $("composer").onsubmit = async (event) => {
   }));
   const revision = photoRevision;
   const id = selected.id;
+  const draft = savePromptDraft(id, text);
   const generation = transcript.generation;
   const requestId = crypto.randomUUID();
   const deliverAs = $("deliver-as").value;
@@ -1331,8 +1351,18 @@ $("composer").onsubmit = async (event) => {
     );
     if (result.command) submissionFeedback.forget(scope, requestId);
     else if (steering) submissionFeedback.update(scope, requestId, "submitted");
+    // A draft object identifies one edit revision, even if a later edit restores the same text.
+    if (
+      draft &&
+      promptDrafts.get(id) === draft &&
+      sessions.some(
+        (session) => session.id === id && session.generation === generation,
+      )
+    ) {
+      promptDrafts.delete(id);
+      if (selected?.id === id) $("prompt").value = "";
+    }
     if (version === selectionVersion) {
-      if ($("prompt").value === text) $("prompt").value = "";
       if (revision === photoRevision) clearPhotos();
       notice(
         result.command

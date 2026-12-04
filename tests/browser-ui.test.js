@@ -32,6 +32,8 @@ async function withListSync(run) {
   const globals = { document: globalThis.document, fetch: globalThis.fetch, EventSource: globalThis.EventSource };
   const elements = new Map();
   const lists = [];
+  const prompts = [];
+  const sessions = new Map();
   let source;
   let snapshot = { generation: 'main-gen', seq: 0, state: { busy: false }, messages: [], hasMore: false };
   let snapshots = 0;
@@ -52,11 +54,20 @@ async function withListSync(run) {
     const reply = data => ({ ok: true, json: async () => structuredClone(data) });
     if (url === '/api/auth') return reply({ authenticated: true });
     if (url === '/api/sessions') return new Promise((resolve, reject) => {
-      lists.push({ resolve: sessions => resolve(reply({ sessions })), reject });
+      lists.push({ resolve: rows => {
+        sessions.clear();
+        for (const row of rows) sessions.set(row.id, row);
+        resolve(reply({ sessions: rows }));
+      }, reject });
     });
-    if (url === '/api/sessions/main/snapshot') {
+    if (url === '/api/login' || url === '/api/logout') return reply({});
+    if (url.endsWith('/prompt')) return new Promise((resolve, reject) => {
+      prompts.push({ resolve: () => resolve(reply({ status: 'submitted' })), reject });
+    });
+    if (url.endsWith('/snapshot')) {
       snapshots++;
-      const response = reply(snapshot);
+      const id = url.split('/')[3];
+      const response = reply(id === 'main' ? snapshot : { ...snapshot, generation: sessions.get(id).generation });
       await snapshotGate;
       return response;
     }
@@ -67,8 +78,12 @@ async function withListSync(run) {
     await settle();
     source.onopen();
     elements.get('filter-idle').onclick();
-    elements.get('prompt').value = 'A saved draft';
-    await run({ elements, source, lists, snapshots: () => snapshots,
+    await run({ elements, source, lists, prompts, snapshots: () => snapshots,
+      setPrompt(text) {
+        elements.get('prompt').value = text;
+        elements.get('prompt').oninput();
+      },
+      open() { source.onopen(); elements.get('filter-idle').onclick(); },
       setSnapshot: value => { snapshot = { ...snapshot, ...value }; },
       holdSnapshot() {
         let release;
@@ -76,6 +91,7 @@ async function withListSync(run) {
         return () => { snapshotGate = undefined; release(); };
       } });
     assert.equal(lists.length, 0);
+    assert.equal(prompts.length, 0);
   } finally { Object.assign(globalThis, globals); }
 }
 
@@ -89,6 +105,7 @@ test('reconnect resnapshots after a failed and then superseded list refresh', ()
   h.elements.get('sessions').children[0].onclick();
   await settle();
   assert.equal(h.snapshots(), 1);
+  h.setPrompt('A saved draft');
   assert.equal(h.elements.get('send').disabled, false);
   h.source.onerror();
   h.source.onopen();
@@ -122,6 +139,7 @@ test('ordinary list refresh can recover reconnect resync intent after a list fai
   await settle();
   h.elements.get('sessions').children[0].onclick();
   await settle();
+  h.setPrompt('A saved draft');
   h.source.onerror();
   h.source.onopen();
   h.lists.shift().reject(new Error('Temporary failure'));
@@ -139,6 +157,7 @@ test('a snapshot started before disconnect cannot re-enable Send during reconnec
   await settle();
   const release = h.holdSnapshot();
   h.elements.get('sessions').children[0].onclick();
+  h.setPrompt('A saved draft');
   h.source.onerror();
   h.source.onopen();
   release();
@@ -149,6 +168,112 @@ test('a snapshot started before disconnect cannot re-enable Send during reconnec
   await settle();
   assert.equal(h.snapshots(), 2);
   assert.equal(h.elements.get('send').disabled, false);
+}));
+
+test('prompt drafts follow stable IDs across switches and temporary absence, and clear on logout', () => withListSync(async h => {
+  const main = listedSession('main');
+  const peer = { ...listedSession('peer'), name: main.name };
+  const input = h.elements.get('prompt');
+  const select = index => h.elements.get('sessions').children[index].onclick();
+  h.lists.shift().resolve([main, peer]);
+  await settle();
+  select(0);
+  await settle();
+  h.setPrompt('Main\n  draft ');
+  select(1);
+  assert.equal(input.value, '');
+  await settle();
+  assert.equal(h.elements.get('send').disabled, true);
+  h.setPrompt('Peer draft');
+  select(0);
+  assert.equal(input.value, 'Main\n  draft ');
+  h.source.listeners.sessions();
+  h.lists.shift().resolve([peer]);
+  await settle();
+  assert.equal(input.value, '');
+  assert.equal(input.disabled, true);
+  select(0);
+  assert.equal(input.value, 'Peer draft');
+  const replacement = { ...main, generation: 'replacement' };
+  h.setSnapshot({ generation: replacement.generation });
+  h.source.listeners.sessions();
+  h.lists.shift().resolve([replacement, peer]);
+  await settle();
+  select(0);
+  assert.equal(input.value, 'Main\n  draft ');
+  await h.elements.get('logout').onclick();
+  assert.equal(input.value, '');
+  await h.elements.get('login-form').onsubmit({ preventDefault() {} });
+  h.open();
+  h.lists.shift().resolve([replacement, peer]);
+  await settle();
+  select(0);
+  assert.equal(input.value, '');
+  select(1);
+  assert.equal(input.value, '');
+  await settle();
+}));
+
+test('late prompt receipts clear only the submitted unchanged draft', () => withListSync(async h => {
+  h.lists.shift().resolve([listedSession('main'), listedSession('peer')]);
+  await settle();
+  const select = async index => { h.elements.get('sessions').children[index].onclick(); await settle(); };
+  const input = h.elements.get('prompt');
+  const submit = () => h.elements.get('composer').onsubmit({ preventDefault() {} });
+  await select(0);
+  h.setPrompt('Same text in both agents');
+  const first = submit();
+  await select(1);
+  h.setPrompt('Same text in both agents');
+  h.prompts.shift().resolve();
+  await first;
+  assert.equal(input.value, 'Same text in both agents');
+  await select(0);
+  assert.equal(input.value, '', 'the inactive submitting draft was cleared');
+
+  h.setPrompt('Edit then restore');
+  const second = submit();
+  await select(1);
+  await select(0);
+  h.setPrompt('A subsequent edit');
+  h.setPrompt('Edit then restore');
+  h.prompts.shift().resolve();
+  await second;
+  assert.equal(input.value, 'Edit then restore', 'same text does not mean same revision');
+
+  const third = submit();
+  await select(1);
+  h.prompts.shift().reject(new Error('Connection lost'));
+  await third;
+  await select(0);
+  assert.equal(input.value, 'Edit then restore', 'an uncertain send preserves its draft');
+  assert.equal(h.prompts.length, 0, 'an uncertain send is not retried');
+
+  const fourth = submit();
+  await select(1);
+  await select(0);
+  h.prompts.shift().resolve();
+  await fourth;
+  assert.equal(input.value, '', 'switching away and back does not change a revision');
+}));
+
+test('the draft cache keeps at most 32 nonempty session drafts', () => withListSync(async h => {
+  const rows = Array.from({ length: 33 }, (_, index) => listedSession(`peer-${index}`));
+  h.lists.shift().resolve(rows);
+  await settle();
+  const select = id => h.elements.get('sessions').children.find(card =>
+    card.children[0].children.find(child => child.className === 'session-label').textContent === id).onclick();
+  for (const row of rows) {
+    select(row.id);
+    h.setPrompt(row.id);
+  }
+  select(rows[0].id);
+  assert.equal(h.elements.get('prompt').value, '');
+  select(rows[1].id);
+  assert.equal(h.elements.get('prompt').value, rows[1].id);
+  select(rows.at(-1).id);
+  assert.equal(h.elements.get('prompt').value, rows.at(-1).id);
+  await settle();
 }));
 
 test('rendering delayed transcript events cannot roll back the selected list row', () => withListSync(async h => {

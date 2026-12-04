@@ -8,6 +8,11 @@ Select a session and type `/` for loaded extension commands, skills, and prompt 
 loads in bounded pages rather than stopping after 128 entries. Insert a suggestion, add arguments,
 then send. Steering and follow-ups require an explicit choice; uncertain writes are never retried.
 
+Each agent keeps its own text draft as you switch conversations or reconnect. The browser tab keeps
+up to 32 drafts in memory, dropping the least recently edited when full. Drafts are not saved across
+reloads and are cleared on logout. Photos are not part of drafts. An uncertain send keeps the text;
+check the conversation before sending again.
+
 **Recent** is the default. It shows live agents that worked in the last hour, whether you used
 Pi from the terminal or the app. Opening a conversation doesn't count as work. **Idle** and
 **Working** show all agents in that state, regardless of recency. Agents with unknown live status
