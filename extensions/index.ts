@@ -4,7 +4,10 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
-import { readProjectImage } from "../dist/src/attachments.js";
+import {
+  ProjectImagePathError,
+  readProjectImage,
+} from "../dist/src/attachments.js";
 import { getPaths, loadConfig } from "../dist/src/config.js";
 import { ensureService, managedServiceState } from "../dist/src/service.js";
 import { createSessionAdapter, isEligible } from "../dist/src/session.js";
@@ -148,7 +151,7 @@ export function installRemoteExtension(
     name: "paj_rc_send_image",
     label: "Attach image to Paj RC",
     description:
-      "Share a specific project image with paired Paj RC browsers in this session. Use only when the user asks to share the image. Accepts a project-relative PNG, JPEG or WebP up to 1 MiB. Never share sensitive images without the user's approval.",
+      "Share a specific project image with paired Paj RC browsers in this session. Use only when the user asks to share the image. Accepts a project-relative PNG, JPEG or WebP up to 1 MiB. For a requested screenshot saved outside the project (e.g. /tmp), copy that specific file into the project first and pass its relative path; a symlink outside the project will not work. Never share sensitive images without the user's approval.",
     parameters: Type.Object({
       path: Type.String({ minLength: 1, maxLength: 4096 }),
       caption: Type.Optional(Type.String({ maxLength: 240 })),
@@ -168,7 +171,11 @@ export function installRemoteExtension(
       let image;
       try {
         image = await readProjectImage(root, path, caption);
-      } catch {
+      } catch (error) {
+        if (error instanceof ProjectImagePathError)
+          throw new Error(
+            "Use a project-relative path. If the requested image is outside the project, copy that specific file into the project and retry with its project-relative path.",
+          );
         throw new Error(
           "Cannot attach that image: use a valid PNG, JPEG or WebP inside the project, up to 1 MiB",
         );

@@ -7,6 +7,8 @@ export const MAX_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_SESSION = 8;
 export const MAX_ATTACHMENTS_TOTAL_BYTES = 32 * MAX_ATTACHMENT_BYTES;
 
+export class ProjectImagePathError extends Error {}
+
 function inside(root: string, path: string) {
   const name = relative(root, path);
   return (
@@ -43,14 +45,14 @@ export async function readProjectImage(
     isAbsolute(path) ||
     /[\x00-\x1f\x7f]/u.test(path)
   )
-    throw new Error("Use a project-relative image path");
+    throw new ProjectImagePathError("Use a project-relative image path");
   const root = await realpath(project);
   const candidate = resolve(root, path);
   if (!inside(root, candidate))
-    throw new Error("Image must be inside the project");
+    throw new ProjectImagePathError("Image must be inside the project");
   const source = await realpath(candidate);
   if (!inside(root, source))
-    throw new Error("Image must be inside the project");
+    throw new ProjectImagePathError("Image must be inside the project");
   const file = await open(
     source,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -59,7 +61,7 @@ export async function readProjectImage(
     // Verify the opened object, not just the pathname checked before open.
     const descriptor = `/proc/self/fd/${file.fd}`;
     if (!inside(root, await realpath(descriptor)))
-      throw new Error("Image must be inside the project");
+      throw new ProjectImagePathError("Image must be inside the project");
     const before = await file.stat();
     if (
       !before.isFile() ||

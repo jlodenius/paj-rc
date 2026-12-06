@@ -307,6 +307,7 @@ textarea:focus { border-color: var(--accent); }
 .login { display: grid; place-items: center; min-height: 100dvh; padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
 .login-card { display: flex; flex-direction: column; width: 100%; max-width: 470px; }
 .login-card .brand { margin-bottom: 32px; font-size: clamp(30px, 5vw, 38px); line-height: 1.2; }
+.login-card .brand::before { content: none; }
 .login-card label { margin-bottom: 10px; font-size: 12px; }
 .login-card input { min-height: 50px; margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); color: var(--text); font-size: 16px; }
 .login-card small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }

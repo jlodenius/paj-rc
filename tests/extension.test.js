@@ -1,21 +1,25 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { installRemoteExtension } from '../extensions/index.ts';
 
 function harness({ configured = true, managed = null, mode = 'tui', role = 'primary', ready = true,
-  version = 1, env = {}, approved = false, confirm, execute } = {}) {
+  version = 1, env = {}, approved = false, confirm, execute, projectRoot } = {}) {
   const bus = new EventEmitter();
   const events = new Map();
   const commands = new Map();
+  const tools = new Map();
+  const images = [];
   const notices = [];
   const calls = [];
   const executions = [];
   const confirmations = [];
-  let identity = ready ? { id: 'paj', piSessionId: 'pi', pid: process.pid, role } : null;
+  let identity = ready ? { id: 'paj', piSessionId: 'pi', pid: process.pid, role, projectRoot } : null;
   const paj = { version, getSnapshot: () => ({ identity, editorBusy: false }) };
   const ctx = { mode, hasUI: mode === 'tui' || mode === 'rpc',
     sessionManager: { getSessionId: () => 'pi' }, ui: {
@@ -27,7 +31,7 @@ function harness({ configured = true, managed = null, mode = 'tui', role = 'prim
       on(event, fn) { bus.on(event, fn); return () => bus.off(event, fn); } },
     on(event, fn) { events.set(event, fn); },
     registerCommand(name, command) { commands.set(name, command); },
-    registerTool() {},
+    registerTool(tool) { tools.set(tool.name, tool); },
     async exec(command, args, options) {
       executions.push({ command, args, options });
       const result = execute ? await execute() : { code: 0, killed: false, stdout: 'SECRET', stderr: 'SECRET' };
@@ -45,22 +49,44 @@ function harness({ configured = true, managed = null, mode = 'tui', role = 'prim
     ensureService() { calls.push('ensure'); },
     createSessionAdapter() {
       calls.push('adapter');
-      return { close() { calls.push('adapter-close'); }, notifyState() { calls.push('state'); } };
+      return { identity, eligible: () => true,
+        close() { calls.push('adapter-close'); }, notifyState() { calls.push('state'); } };
     },
     createConnector(options) {
       calls.push('connector');
       assert.equal(options.socketPath, '/private/socket');
       return { start() { calls.push('start'); options.ensureService(); options.onStatus('connected'); },
-        close() { calls.push('connector-close'); } };
+        close() { calls.push('connector-close'); }, async attachImage(image) { images.push(image); } };
     },
   };
   installRemoteExtension(pi, dependencies);
-  return { calls, ctx, notices, executions, confirmations,
+  return { calls, ctx, notices, executions, confirmations, images,
+    attach: path => tools.get('paj_rc_send_image').execute('call', { path }, undefined, undefined, ctx),
     start: () => events.get('session_start')({}, ctx),
     stop: (reason = 'quit') => events.get('session_shutdown')({ reason }, ctx),
     async identity(value) { identity = value; bus.emit('paj:external:changed:v1'); await immediate(); },
     command: (args) => commands.get('rc').handler(args, ctx) };
 }
+
+test('an image outside the project gets staging guidance and the staged copy can be attached', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paj-rc-image-tool-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const projectRoot = join(dir, 'project');
+  await mkdir(projectRoot);
+  const screenshot = join(dir, 'screenshot.png');
+  await copyFile(new URL('../dist/public/icons/icon-192.png', import.meta.url), screenshot);
+  const h = harness({ projectRoot });
+  h.start();
+  t.after(h.stop);
+  await symlink(screenshot, join(projectRoot, 'outside.png'));
+  for (const outside of [screenshot, '../screenshot.png', 'outside.png'])
+    await assert.rejects(h.attach(outside), /copy .* into the project .* project-relative path/i);
+  assert.deepEqual(h.images, []);
+  await copyFile(screenshot, join(projectRoot, 'screenshot.png'));
+  await h.attach('screenshot.png');
+  assert.equal(h.images.length, 1);
+  assert.equal(h.images[0].mimeType, 'image/png');
+});
 
 test('factory is inert and only configured, registered main TUI starts service', async () => {
   for (const options of [{ configured: false }, { mode: 'rpc' }, { mode: 'json' },
