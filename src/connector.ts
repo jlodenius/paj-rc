@@ -89,6 +89,7 @@ export function createConnector({
           type: "register",
           protocol: 1,
           generation: adapter.generation,
+          messageImages: true,
           identity: adapter.identity,
           state: adapter.state(),
           seq: adapter.seq,
@@ -139,13 +140,20 @@ export function createConnector({
             frame?.type !== "request" ||
             typeof frame.id !== "string" ||
             frame.id.length > 128 ||
-            !["snapshot", "commands", "prompt", "abort"].includes(frame.method)
+            ![
+              "snapshot",
+              "commands",
+              "messageImage",
+              "prompt",
+              "abort",
+            ].includes(frame.method)
           ) {
             return current.destroy();
           }
           try {
             const result = adapter[
-              frame.method as "snapshot" | "commands" | "prompt" | "abort"
+              frame.method as
+                "snapshot" | "commands" | "messageImage" | "prompt" | "abort"
             ](frame.params);
             send({ type: "response", id: frame.id, ok: true, result });
           } catch (error) {

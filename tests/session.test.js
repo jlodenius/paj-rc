@@ -129,6 +129,45 @@ test('history is current-branch paginated text only; secrets and payloads stay o
   h.adapter.close();
 });
 
+test('history image reads use only bounded user images on the active branch or finalized live overlay', () => {
+  const valid = { type: 'image', mimeType: 'image/png', data: readFileSync(
+    new URL('../dist/public/icons/icon-192.png', import.meta.url)).toString('base64') };
+  const expected = { image: { mimeType: valid.mimeType, data: valid.data } };
+  const malformed = { ...valid, mimeType: 'image/jpeg' };
+  const oversized = { ...valid, data: 'A'.repeat(700000) };
+  const message = { role: 'user', content: [{ type: 'text', text: 'photos' }, malformed, valid, oversized] };
+  const h = harness({ history: [
+    { type: 'message', id: 'tool', message: { role: 'toolResult', content: [valid] } },
+  ] });
+  const image = (messageId, imageIndex, generation = h.adapter.generation) =>
+    h.adapter.messageImage({ messageId, imageIndex, generation });
+  try {
+    h.event('message_end', { message });
+    const live = h.emitted.find(frame => frame.event.type === 'message').event.message;
+    assert.equal(live.imageCount, 3);
+    assert.equal(JSON.stringify(h.emitted).includes(valid.data), false);
+    assert.deepEqual(image(live.id, 1), expected, 'only the requested slot needs valid image data');
+    assert.throws(() => image(live.id, 0), { code: 'image_unavailable' });
+    assert.throws(() => image(live.id, 2), { code: 'image_unavailable' });
+    assert.throws(() => image(live.id, 3), { code: 'invalid_request' });
+    assert.throws(() => image('tool', 0), { code: 'image_unavailable' });
+    assert.throws(() => image(live.id, 1, 'stale'), { code: 'stale_generation' });
+
+    h.branch.push({ type: 'message', id: 'persisted', message });
+    assert.deepEqual(image('persisted', 1), expected);
+    assert.throws(() => image(live.id, 1), { code: 'image_unavailable' });
+
+    h.event('message_end', { message: { role: 'user', content: [valid] } });
+    const liveBeforeSwitch = h.emitted.filter(frame => frame.event.type === 'message').at(-1).event.message;
+    h.branch.pop();
+    h.event('session_tree');
+    assert.throws(() => image('persisted', 1), { code: 'image_unavailable' });
+    assert.throws(() => image(liveBeforeSwitch.id, 0), { code: 'image_unavailable' });
+  } finally {
+    h.adapter.close();
+  }
+});
+
 test('visible Paj reports reconcile numeric live timestamps with ISO custom-entry timestamps', async () => {
   const h = harness();
   const timestamp = Date.now();

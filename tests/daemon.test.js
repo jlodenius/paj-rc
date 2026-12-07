@@ -172,6 +172,21 @@ test('image prompts fail closed for older adapters and models without image supp
   }
 });
 
+test('history image reads do not send unsupported requests to a legacy connector', async t => {
+  const identity = { id: randomUUID(), piSessionId: randomUUID(), pid: process.pid, role: 'primary' };
+  const { daemon, config, request } = await fixture(t, { listSessions: async () => [identity] });
+  const methods = [];
+  const socket = await endpoint(t, daemon.socketPath, identity,
+    { supportsImages: true, onRequest: frame => methods.push(frame.method) });
+  await once(socket, 'registered');
+  const headers = await pair(request, config.pairingKey);
+  const route = `/api/sessions/${identity.id}`;
+  const unavailable = await request(`${route}/message-images/m1/0?generation=generation-1`, { headers });
+  assert.equal(unavailable.status, 404);
+  assert.equal((await request(`${route}/snapshot`, { headers })).status, 200);
+  assert.deepEqual(methods, ['snapshot']);
+});
+
 test('idle service closes itself rather than leaving an unavailable listener running', async t => {
   let resolveIdle;
   const idle = new Promise(resolve => { resolveIdle = resolve; });

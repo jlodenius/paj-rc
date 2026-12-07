@@ -71,6 +71,7 @@ interface Endpoint {
   attachments: Map<string, Attachment>;
   identity: MainIdentity | null;
   generation: string | null;
+  messageImages: boolean;
   branch: string | null;
   state: SessionState | null;
   stateSeq: number;
@@ -370,6 +371,7 @@ export async function startBroker({
       attachments: new Map(),
       identity: null,
       generation: null,
+      messageImages: false,
       branch: null,
       state: null,
       stateSeq: 0,
@@ -401,6 +403,7 @@ export async function startBroker({
             ? frame.identity.branch.slice(0, 500)
             : null;
         endpoint.generation = frame.generation;
+        endpoint.messageImages = frame.messageImages === true;
         endpoint.state = state(frame.state);
         endpoint.stateSeq =
           Number.isSafeInteger(frame.seq) && frame.seq >= 0 ? frame.seq : 0;
@@ -497,6 +500,10 @@ export async function startBroker({
                 0,
                 1000,
               ),
+              pending.method === "messageImage" &&
+                frame.error?.code === "image_unavailable"
+                ? 404
+                : 409,
             ),
           );
         return;
@@ -682,6 +689,12 @@ export async function startBroker({
           "Session changed; refresh before sending",
         );
       }
+      if (method === "messageImage" && !endpoint.messageImages)
+        throw new RemoteError(
+          "image_unavailable",
+          "Message images are unavailable in this session",
+          404,
+        );
       if (endpoint.pending.size >= 16)
         throw new RemoteError(
           "overloaded",
@@ -695,7 +708,7 @@ export async function startBroker({
           reject(
             new RemoteError(
               "timeout",
-              method === "snapshot"
+              method === "snapshot" || method === "messageImage"
                 ? "Session did not respond"
                 : "Write outcome is unknown; check the conversation before retrying",
               504,

@@ -52,5 +52,7 @@ the session disconnects or Paj RC restarts. An attachment confirmation isn't a r
 
 Only the public app shell is cached, never credentials, conversations, photos, or writes. Photos
 stay
-in browser memory until submitted; Pi and its provider then handle them as normal input. Closing the
-browser does not stop work. Context counts are estimates, not billing totals.
+in browser memory until submitted; Pi and its provider then handle them as normal input. In RC, tap
+a sent photo in its message to see it again while that message and image are still available in the
+connected Pi session’s history. RC does not keep a separate copy or cache photos for offline use.
+Closing the browser does not stop work. Context counts are estimates, not billing totals.

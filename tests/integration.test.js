@@ -155,12 +155,45 @@ test('two live adapters expose separate chats, keep work alive on browser loss, 
     body: JSON.stringify(photoInput) });
   assert.equal(photo.status, 200);
   assert.deepEqual(first.submitted.at(-1).text, [{ type: 'image', ...image }]);
-  first.emit('message_end', { message: { role: 'user', content: [{ type: 'image', ...image }] } });
+  const photoEvents = await fetch(`${daemon.address}/api/events`, {
+    headers, signal: AbortSignal.timeout(2000)
+  });
+  const photoReader = photoEvents.body.getReader();
+  try {
+    first.emit('message_end', { message: { role: 'user', content: [{ type: 'image', ...image }] } });
+    const decoder = new TextDecoder();
+    let stream = '';
+    while (!stream.includes('"imageCount":1')) {
+      const { value, done } = await photoReader.read();
+      assert.equal(done, false);
+      stream += decoder.decode(value, { stream: true });
+    }
+    assert.equal(stream.includes(image.data), false);
+    assert.equal(stream.includes('"mimeType"'), false);
+  } finally {
+    await photoReader.cancel();
+  }
   const photoHistory = await (await fetch(`${daemon.address}${route}/snapshot`, { headers })).json();
   const sentPhoto = photoHistory.messages.find(message => message.imageCount === 1);
   assert.ok(sentPhoto);
   assert.equal(sentPhoto.text, '[Image attached]');
   assert.equal(JSON.stringify(photoHistory).includes(image.data), false);
+  const imagePath = `${daemon.address}${route}/message-images`;
+  const messageImageUrl = (id, index, generation = photoHistory.generation) =>
+    `${imagePath}/${encodeURIComponent(id)}/${index}?generation=${encodeURIComponent(generation)}`;
+  const historyImageUrl = messageImageUrl(sentPhoto.id, 0);
+  assert.equal((await fetch(historyImageUrl)).status, 401);
+  assert.equal((await fetch(messageImageUrl(sentPhoto.id, 0, 'old-generation'), { headers })).status, 409);
+  assert.equal((await fetch(messageImageUrl(sentPhoto.id, 0, ''), { headers })).status, 400);
+  assert.equal((await fetch(messageImageUrl(sentPhoto.id, 1), { headers })).status, 404);
+  assert.equal((await fetch(messageImageUrl(sentPhoto.id, '00'), { headers })).status, 400);
+  assert.equal((await fetch(messageImageUrl('not/in/this/branch', 0), { headers })).status, 404);
+  const restoredPhoto = await fetch(historyImageUrl, { headers });
+  assert.equal(restoredPhoto.status, 200);
+  assert.equal(restoredPhoto.headers.get('content-type'), 'image/png');
+  assert.equal(restoredPhoto.headers.get('cache-control'), 'no-store');
+  assert.equal(restoredPhoto.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await restoredPhoto.arrayBuffer()), Buffer.from(image.data, 'base64'));
   first.setModel(['text']);
   await until(async () => (await sessions()).sessions.find(session => session.id === first.identity.id)
     ?.state.supportsImages === false);

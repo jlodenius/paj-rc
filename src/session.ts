@@ -4,7 +4,8 @@ import {
   boundedMessageText as boundedText,
   MESSAGE_TEXT_LIMIT as TEXT_LIMIT,
 } from "../browser/text.js";
-import type { MainIdentity } from "./protocol.js";
+import { isMessageId, type MainIdentity } from "./protocol.js";
+import { MAX_IMAGES } from "../browser/image-limits.js";
 import {
   MAX_COMMAND_NAME_LENGTH,
   COMMAND_PAGE_SIZE,
@@ -100,6 +101,8 @@ interface Overlay {
 export interface RequestParams {
   generation: string;
   before?: string;
+  messageId?: string;
+  imageIndex?: number;
   requestId?: string;
   text?: string;
   deliverAs?: string;
@@ -199,7 +202,7 @@ export function projectMessage(
   const imageCount =
     message.role === "user" && Array.isArray(message.content)
       ? Math.min(
-          3,
+          MAX_IMAGES,
           message.content.filter((part) => part?.type === "image").length,
         )
       : 0;
@@ -374,6 +377,7 @@ export function createSessionAdapter({
 
   const eligible = () =>
     !closed &&
+    ctx.sessionManager.getSessionId() === sessionId &&
     paj.version === 1 &&
     isEligible(ctx, paj.getSnapshot(), { env, pid }) &&
     paj.getSnapshot().identity?.id === identity?.id;
@@ -664,6 +668,43 @@ export function createSessionAdapter({
       if (params.commandsRevision !== page.commandsRevision)
         fail("stale_commands", "Loaded commands changed; refresh the session");
       return { generation, ...page };
+    },
+    messageImage(params: RequestParams) {
+      validateTarget(params);
+      const { messageId, imageIndex } = params;
+      if (
+        !isMessageId(messageId) ||
+        !Number.isInteger(imageIndex) ||
+        imageIndex < 0 ||
+        imageIndex >= MAX_IMAGES
+      )
+        fail("invalid_request", "Invalid message image target");
+
+      const branch = ctx.sessionManager.getBranch();
+      if (reconcileFinalized(branch)) emit({ type: "reset" });
+      const entry = branch.find((entry) => entry.id === messageId);
+      const overlay = entry
+        ? undefined
+        : finalized.find(
+            ({ message, after }) =>
+              message.id === messageId &&
+              (after == null || branch.some((entry) => entry.id === after)),
+          );
+      const message =
+        entry?.type === "message" ? entry.message : overlay?.source.deref();
+      if (message?.role === "user" && Array.isArray(message.content)) {
+        let index = 0;
+        for (const part of message.content) {
+          if (part?.type !== "image" || index++ !== imageIndex) continue;
+          try {
+            const [image] = validateImages([part]);
+            return { image };
+          } catch {
+            break;
+          }
+        }
+      }
+      fail("image_unavailable", "Message image is unavailable");
     },
     snapshot(params: RequestParams) {
       validateTarget(params);

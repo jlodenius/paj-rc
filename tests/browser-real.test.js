@@ -34,6 +34,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   const submissions = [];
   const extensionSubmissions = [];
   const nativeSteers = [];
+  const sentPhotos = [];
   const commands = [
     { name: 'review', description: 'Review changes', source: 'prompt' },
     { name: 'skill:research', description: '<img src=x onerror=alert(1)> Research a topic', source: 'skill' },
@@ -56,13 +57,23 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
         { id: 'paj', role: 'assistant', customType: 'paj-messages',
           text: '## Agent review\n\n**All checks passed.**\n\n- Updated `src/app.js`\n- Preserved your changes\n\n```js\nconst safe = true;\n```\n\n<img src=x onerror=alert(1)>\n\n[Unsafe](javascript:alert(1))' },
         ...nativeSteers,
+        ...sentPhotos,
       ], hasMore: false, before: null }; },
+    messageImage({ messageId, imageIndex }) {
+      assert.equal(messageId, 'sent-photos');
+      return { image: submissions[3].images[imageIndex] };
+    },
     prompt(params) {
       if (params.text === '/captain ') {
         extensionSubmissions.push(params);
         return { status: 'submitted', requestId: params.requestId, command: 'captain' };
       }
       submissions.push(params);
+      if (params.images?.length) {
+        const message = { id: 'sent-photos', role: 'user', text: '[2 images attached]', imageCount: params.images.length };
+        sentPhotos.push(message);
+        emit({ type: 'message', message });
+      }
       return { status: 'submitted', requestId: params.requestId };
     } };
   const records = [identity];
@@ -778,6 +789,14 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   assert.equal(submissions[3].images[0].mimeType, 'image/jpeg');
   assert.ok(Buffer.from(submissions[3].images[0].data, 'base64').length > 128 * 1024);
   assert.ok(submissions[3].images.every(image => Buffer.from(image.data, 'base64').length <= 512 * 1024));
+  const sentPhotoSelector = '.message.user .attachment-preview img';
+  await until(() => evaluate(`document.querySelectorAll('${sentPhotoSelector}').length === 2`));
+  await evaluate(`document.querySelector('${sentPhotoSelector}').scrollIntoView(); true`);
+  await until(() => evaluate(`document.querySelector('${sentPhotoSelector}').naturalWidth > 0`));
+  await evaluate(`document.querySelector('${sentPhotoSelector}').parentElement.click(); true`);
+  await until(() => evaluate('document.querySelector("#image-viewer").open && document.querySelector("#full-image").naturalWidth > 0'));
+  assert.equal(await evaluate('document.querySelector("#full-image").alt'), 'Sent photo 1');
+  await evaluate('document.querySelector("#close-image").click(); true');
   await evaluate(`(() => {
     const transfer = new DataTransfer(); transfer.items.add(window.testPhotos[0]);
     const picker = document.querySelector('#photo-library'); picker.files = transfer.files;
@@ -844,6 +863,9 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await until(async () => snapshots > beforeReload &&
     await evaluate('!document.querySelector("#prompt").disabled && document.querySelector(".message.paj h2")'));
   await until(() => evaluate(imageOrder));
+  await until(() => evaluate(`document.querySelectorAll('${sentPhotoSelector}').length === 2`));
+  await evaluate(`document.querySelector('${sentPhotoSelector}').scrollIntoView(); true`);
+  await until(() => evaluate(`document.querySelector('${sentPhotoSelector}').naturalWidth > 0`));
   await evaluate('document.querySelector("#prompt").focus(); true');
   assert.equal(await evaluate('document.querySelector("#session-name").textContent'), 'Backend');
   assert.equal(exceptions.length, 0);

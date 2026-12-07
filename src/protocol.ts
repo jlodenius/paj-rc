@@ -14,6 +14,15 @@ export interface MainIdentity {
 export const PROTOCOL_VERSION = 1;
 export const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
+export function isMessageId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128 &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
+  );
+}
+
 export function readFrames(
   socket: Socket,
   onFrame: (frame: Record<string, unknown>) => void,

@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { createAuth } from "./auth.js";
 import { validateImages } from "./images.js";
 import { startBroker } from "./broker.js";
+import { isMessageId } from "./protocol.js";
+import { MAX_IMAGES } from "../browser/image-limits.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
@@ -336,6 +338,42 @@ export async function startDaemon(
           response.destroy();
         });
         return;
+      }
+      const messageImageRoute = path.match(
+        /^\/api\/sessions\/([a-zA-Z0-9-]{1,128})\/message-images\/([^/]+)\/([^/]+)$/,
+      );
+      if (messageImageRoute && request.method === "GET") {
+        const generation = url.searchParams.get("generation");
+        const [, id, encodedMessageId, index] = messageImageRoute;
+        let messageId: string;
+        try {
+          messageId = decodeURIComponent(encodedMessageId);
+        } catch {
+          return fail(response, 400, "invalid", "Invalid message ID");
+        }
+        const imageIndex = Number(index);
+        if (
+          !generation ||
+          generation.length > 128 ||
+          !isMessageId(messageId) ||
+          !/^(0|[1-9][0-9]*)$/.test(index) ||
+          imageIndex >= MAX_IMAGES
+        )
+          return fail(response, 400, "invalid", "Invalid message image target");
+
+        const result = await broker.request(id, "messageImage", {
+          generation,
+          messageId,
+          imageIndex,
+        });
+        const [image] = validateImages([result?.image]);
+        const bytes = Buffer.from(image.data, "base64");
+        response.writeHead(200, {
+          "Content-Type": image.mimeType,
+          "Content-Length": bytes.length,
+          "Cross-Origin-Resource-Policy": "same-origin",
+        });
+        return response.end(bytes);
       }
       const imageRoute = path.match(
         /^\/api\/sessions\/([a-zA-Z0-9-]{1,128})\/attachments(?:\/([0-9a-f-]{36}))?$/,

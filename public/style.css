@@ -281,7 +281,8 @@ textarea:focus { border-color: var(--accent); }
 .photo-remove { position: absolute; right: 0; top: 0; min-width: 44px; min-height: 44px; padding: 0; border-radius: 0; background: var(--bg); color: var(--text); font-size: 20px; }
 .photo-remove:hover:not(:disabled) { background: var(--selected); }
 .attachment-preview, .attachment-preview:hover:not(:disabled) { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; background: transparent; }
-.attachment img { display: block; max-width: min(100%, 480px); max-height: 45vh; object-fit: contain; border-radius: 8px; }
+.message.user .attachment-preview { margin-top: 8px; }
+.attachment-preview img { display: block; max-width: min(100%, 480px); max-height: 45vh; object-fit: contain; border-radius: 8px; }
 .attachment-preview:focus-visible { outline-offset: 3px; }
 #image-viewer { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 #image-viewer::backdrop { background: rgb(0 0 0 / 75%); }

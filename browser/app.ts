@@ -123,6 +123,7 @@ let imageUploads = false;
 let imageAttachments = false;
 let attachmentRead = 0;
 let chatImages: { timestamp: number; node: HTMLElement }[] = [];
+let sentPhotoPreviews = new Map<string, HTMLElement>();
 let photos: Photo[] = [];
 let preparingPhotos = false;
 let photoError = "";
@@ -889,6 +890,7 @@ function imageViewer() {
 function clearAttachments() {
   attachmentRead++;
   chatImages = [];
+  sentPhotoPreviews.clear();
   const viewer = imageViewer();
   if (viewer.open) viewer.close();
 }
@@ -898,6 +900,25 @@ imageViewer().onclose = () => {
   if (!imageViewer().open)
     ($("full-image") as HTMLImageElement).removeAttribute("src");
 };
+
+function imagePreview(src: string, alt: string) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "attachment-preview";
+  button.setAttribute("aria-label", `Enlarge image: ${alt}`);
+  const image = document.createElement("img");
+  image.alt = alt;
+  image.loading = "lazy";
+  image.src = src;
+  button.onclick = () => {
+    const full = $("full-image") as HTMLImageElement;
+    full.alt = image.alt;
+    full.src = image.src;
+    imageViewer().showModal();
+  };
+  button.append(image);
+  return { button, image };
+}
 
 async function refreshAttachments() {
   if (!selected || !authenticated || !imageAttachments) return;
@@ -929,22 +950,11 @@ async function refreshAttachments() {
         const title = document.createElement("h3");
         title.className = "message-role";
         title.textContent = "Assistant · Image";
-        const preview = document.createElement("button");
-        preview.type = "button";
-        preview.className = "attachment-preview";
-        const image = document.createElement("img");
-        image.src = `${route}/${item.id}${query}`;
-        image.alt = item.caption || "Image shared by the agent";
-        image.loading = "lazy";
-        preview.setAttribute("aria-label", `Enlarge image: ${image.alt}`);
-        preview.onclick = () => {
-          const full = $("full-image") as HTMLImageElement;
-          full.alt = image.alt;
-          full.src = image.src;
-          imageViewer().showModal();
-        };
-        preview.append(image);
-        article.append(title, preview);
+        const { button } = imagePreview(
+          `${route}/${item.id}${query}`,
+          item.caption || "Image shared by the agent",
+        );
+        article.append(title, button);
         if (item.caption) {
           const caption = document.createElement("div");
           caption.className = "photo-caption";
@@ -1117,6 +1127,7 @@ function renderTranscript() {
         transcript.messages,
       )
     : transcript.messages;
+  const previews = new Map<string, HTMLElement>();
   const nodes = messages.map((message) => {
     const article = document.createElement("article");
     const paj =
@@ -1143,9 +1154,42 @@ function renderTranscript() {
       caption.className = "photo-caption";
       caption.textContent = `${message.imageCount} photo${message.imageCount === 1 ? "" : "s"} attached`;
       article.append(caption);
+      if (
+        authenticated &&
+        selected &&
+        transcript.generation === selected.generation &&
+        message.role === "user" &&
+        !message.id.startsWith("submission:")
+      ) {
+        const session = encodeURIComponent(selected.id);
+        const id = encodeURIComponent(message.id);
+        const query = `?generation=${encodeURIComponent(selected.generation)}`;
+        const route = `/api/sessions/${session}/message-images/${id}`;
+        for (
+          let index = 0;
+          index < Math.min(MAX_IMAGES, message.imageCount);
+          index++
+        ) {
+          const src = `${route}/${index}${query}`;
+          let preview = sentPhotoPreviews.get(src);
+          if (!preview) {
+            const { button, image } = imagePreview(
+              src,
+              `Sent photo ${index + 1}`,
+            );
+            image.onerror = () => {
+              button.hidden = true;
+            };
+            preview = button;
+          }
+          previews.set(src, preview);
+          article.append(preview);
+        }
+      }
     }
     return article;
   });
+  sentPhotoPreviews = previews;
   const oldest = transcript.hasMore
     ? transcript.messages[0]?.timestamp
     : undefined;
