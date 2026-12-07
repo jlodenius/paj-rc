@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink, link, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -10,7 +10,7 @@ import { readProjectImage } from '../dist/src/attachments.js';
 
 const png = () => readFile(new URL('../dist/public/icons/icon-192.png', import.meta.url));
 
-test('only bounded raster images opened inside the project can be attached', async t => {
+test('relative attachments stay inside the project and retain raster limits', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'paj-rc-image-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const project = join(dir, 'project');
@@ -23,8 +23,23 @@ test('only bounded raster images opened inside the project can be attached', asy
   await writeFile(join(project, 'large.png'), Buffer.alloc(1024 * 1024 + 1));
   const image = await readProjectImage(project, 'picture.png', 'Image');
   assert.deepEqual(image, { mimeType: 'image/png', data: bytes.toString('base64'), caption: 'Image' });
-  for (const unsafe of ['../private.png', join(dir, 'private.png'), 'outside.png', 'fake.png', 'large.png'])
+  for (const unsafe of ['../private.png', '/var/private.png', 'outside.png', 'fake.png', 'large.png'])
     await assert.rejects(readProjectImage(project, unsafe));
+});
+
+test('/tmp attachments reject links and retain raster limits', async t => {
+  const dir = await mkdtemp('/tmp/paj-rc-image-');
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'screen.png');
+  const bytes = await png();
+  await writeFile(path, bytes);
+  const image = await readProjectImage(join(dir, 'no-git-required'), path);
+  assert.equal(image.data, bytes.toString('base64'));
+  await symlink(path, join(dir, 'symlink.png'));
+  await link(path, join(dir, 'hardlink.png'));
+  await writeFile(join(dir, 'large.png'), Buffer.alloc(1024 * 1024 + 1));
+  for (const name of ['symlink.png', 'hardlink.png', 'screen.png', 'large.png'])
+    await assert.rejects(readProjectImage(dir, join(dir, name)));
 });
 
 test('paired browser can fetch an explicitly attached image, never from another session or after logout', async t => {

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { isAbsolute, join } from 'node:path';
 import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
@@ -68,8 +67,8 @@ function harness({ configured = true, managed = null, mode = 'tui', role = 'prim
     command: (args) => commands.get('rc').handler(args, ctx) };
 }
 
-test('an image outside the project gets staging guidance and the staged copy can be attached', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'paj-rc-image-tool-'));
+test('a requested screenshot in /tmp attaches directly without a Git project', async t => {
+  const dir = await mkdtemp('/tmp/paj-rc-image-tool-');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const projectRoot = join(dir, 'project');
   await mkdir(projectRoot);
@@ -79,11 +78,10 @@ test('an image outside the project gets staging guidance and the staged copy can
   h.start();
   t.after(h.stop);
   await symlink(screenshot, join(projectRoot, 'outside.png'));
-  for (const outside of [screenshot, '../screenshot.png', 'outside.png'])
-    await assert.rejects(h.attach(outside), /copy .* into the project .* project-relative path/i);
+  for (const outside of ['../screenshot.png', 'outside.png', join(projectRoot, 'outside.png')])
+    await assert.rejects(h.attach(outside), /project-relative path or an absolute path under \/tmp/i);
   assert.deepEqual(h.images, []);
-  await copyFile(screenshot, join(projectRoot, 'screenshot.png'));
-  await h.attach('screenshot.png');
+  await h.attach(screenshot);
   assert.equal(h.images.length, 1);
   assert.equal(h.images[0].mimeType, 'image/png');
 });

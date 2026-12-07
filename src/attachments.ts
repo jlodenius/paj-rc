@@ -7,7 +7,9 @@ export const MAX_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_SESSION = 8;
 export const MAX_ATTACHMENTS_TOTAL_BYTES = 32 * MAX_ATTACHMENT_BYTES;
 
-export class ProjectImagePathError extends Error {}
+export class AttachmentPathError extends Error {}
+
+const tempRoot = "/tmp";
 
 function inside(root: string, path: string) {
   const name = relative(root, path);
@@ -42,17 +44,24 @@ export async function readProjectImage(
     typeof path !== "string" ||
     !path ||
     path.length > 4096 ||
-    isAbsolute(path) ||
     /[\x00-\x1f\x7f]/u.test(path)
   )
-    throw new ProjectImagePathError("Use a project-relative image path");
-  const root = await realpath(project);
-  const candidate = resolve(root, path);
+    throw new AttachmentPathError("Invalid image path");
+  const temporary = isAbsolute(path);
+  if (
+    temporary &&
+    (!path.startsWith(`${tempRoot}/`) || !inside(tempRoot, path))
+  )
+    throw new AttachmentPathError("Absolute image paths must be under /tmp");
+  const root = await realpath(temporary ? tempRoot : project);
+  const candidate = resolve(root, temporary ? relative(tempRoot, path) : path);
   if (!inside(root, candidate))
-    throw new ProjectImagePathError("Image must be inside the project");
+    throw new AttachmentPathError("Image must be inside the allowed directory");
+  const withinScope = (path: string) =>
+    temporary ? path === candidate : inside(root, path);
   const source = await realpath(candidate);
-  if (!inside(root, source))
-    throw new ProjectImagePathError("Image must be inside the project");
+  if (!withinScope(source))
+    throw new AttachmentPathError("Image resolves outside its allowed path");
   const file = await open(
     source,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -60,9 +69,13 @@ export async function readProjectImage(
   try {
     // Verify the opened object, not just the pathname checked before open.
     const descriptor = `/proc/self/fd/${file.fd}`;
-    if (!inside(root, await realpath(descriptor)))
-      throw new ProjectImagePathError("Image must be inside the project");
+    if (!withinScope(await realpath(descriptor)))
+      throw new AttachmentPathError("Image resolves outside its allowed path");
     const before = await file.stat();
+    if (temporary && (before.uid !== process.getuid?.() || before.nlink !== 1))
+      throw new AttachmentPathError(
+        "Temporary images must be owned by this user and not linked",
+      );
     if (
       !before.isFile() ||
       before.size < 1 ||
@@ -86,7 +99,8 @@ export async function readProjectImage(
       offset !== before.size ||
       before.mtimeMs !== after.mtimeMs ||
       before.ctimeMs !== after.ctimeMs ||
-      !inside(root, await realpath(descriptor))
+      (temporary && (after.uid !== before.uid || after.nlink !== 1)) ||
+      !withinScope(await realpath(descriptor))
     )
       throw new Error("Image changed while reading; save it before attaching");
     const bytes = buffer.subarray(0, offset);

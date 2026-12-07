@@ -5,7 +5,7 @@ import type {
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import {
-  ProjectImagePathError,
+  AttachmentPathError,
   readProjectImage,
 } from "../dist/src/attachments.js";
 import { getPaths, loadConfig } from "../dist/src/config.js";
@@ -151,7 +151,7 @@ export function installRemoteExtension(
     name: "paj_rc_send_image",
     label: "Attach image to Paj RC",
     description:
-      "Share a specific project image with paired Paj RC browsers in this session. Use only when the user asks to share the image. Accepts a project-relative PNG, JPEG or WebP up to 1 MiB. For a requested screenshot saved outside the project (e.g. /tmp), copy that specific file into the project first and pass its relative path; a symlink outside the project will not work. Never share sensitive images without the user's approval.",
+      "Share a specific image with paired Paj RC browsers in this session. Use only when the user asks to share the image. Accepts PNG, JPEG or WebP up to 1 MiB by project-relative path or by absolute path under /tmp. Share temporary screenshots directly; do not copy them into the project. Temporary files must be owned by the current user and not linked. Never share sensitive images without the user's approval.",
     parameters: Type.Object({
       path: Type.String({ minLength: 1, maxLength: 4096 }),
       caption: Type.Optional(Type.String({ maxLength: 240 })),
@@ -172,12 +172,12 @@ export function installRemoteExtension(
       try {
         image = await readProjectImage(root, path, caption);
       } catch (error) {
-        if (error instanceof ProjectImagePathError)
+        if (error instanceof AttachmentPathError)
           throw new Error(
-            "Use a project-relative path. If the requested image is outside the project, copy that specific file into the project and retry with its project-relative path.",
+            `${error.message}. Use a project-relative path or an absolute path under /tmp to an unlinked file you own.`,
           );
         throw new Error(
-          "Cannot attach that image: use a valid PNG, JPEG or WebP inside the project, up to 1 MiB",
+          "Cannot attach that image: use a readable, valid PNG, JPEG or WebP up to 1 MiB",
         );
       }
       signal?.throwIfAborted();

@@ -38,12 +38,11 @@ guarantee.
 
 ## Images from the agent
 
-Ask the agent to attach a particular screenshot or image from the project. The
-`paj_rc_send_image` tool accepts PNG, JPEG, or WebP up to 1 MiB. The image appears in the
-conversation where it was shared; tap it to enlarge it without leaving the app. Pi's terminal shows the
-project-relative path, not an inline image. If the screenshot is in `/tmp` or another directory
-outside the project, the agent needs to copy the requested file into the project before attaching
-it. A symlink pointing outside the project won't work.
+Ask the agent to attach a particular screenshot or image. The `paj_rc_send_image` tool accepts PNG,
+JPEG, or WebP up to 1 MiB by project-relative path or by absolute path under `/tmp`. Temporary
+images must be regular files owned by the current user, not symlinks or hard links. No Git
+repository or copying is required. The image appears in the conversation where it was shared;
+tap it to enlarge it without leaving the app. Pi's terminal shows the path, not an inline image.
 
 A paired browser can revisit attachments while that RC connection remains live. Attachments are
 kept in memory only, up to eight per session. They aren't saved in Pi history or retained when
