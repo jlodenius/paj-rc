@@ -392,7 +392,7 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.equal(pressed('recent'), 'true');
     assert.equal(pressed('working'), 'false');
     assert.equal(pressed('idle'), 'false');
-    assert.deepEqual(names(), []);
+    assert.deepEqual(names(), ['WorkFirst'], 'fall back to the first agent if none have work history');
     choose('idle');
     assert.deepEqual(names(), ['IdleCaptain', 'IdleSecond']);
     choose('working');
@@ -403,9 +403,10 @@ test('activity filters follow live busy state, retain Captain order and never ch
     assert.deepEqual(names(), ['WorkingCaptain', 'WorkFirst', 'Pending']);
     assert.deepEqual([pressed('recent'), pressed('working'), pressed('idle')], ['false', 'true', 'false']);
     choose('recent');
-    assert.deepEqual(names(), [], 'opening a conversation is not work');
-    update(0, true, Date.now());
-    update(1, false, Date.now());
+    assert.deepEqual(names(), ['WorkFirst'], 'opening a conversation does not expand Recent');
+    const now = Date.now();
+    update(0, true, now);
+    update(1, false, now - 1000);
     assert.deepEqual(names(), ['IdleCaptain', 'WorkFirst']);
     choose('idle');
     assert.deepEqual(names(), ['IdleCaptain', 'IdleSecond']);
@@ -457,7 +458,7 @@ test('activity filters follow live busy state, retain Captain order and never ch
     try {
       Date.now = () => clock() + 60 * 60 * 1000;
       choose('recent');
-      assert.deepEqual(names(), []);
+      assert.deepEqual(names(), ['WorkFirst'], 'after expiry only the most recently active agent remains');
       assert.equal(elements.get('session-name').textContent, 'WorkFirst');
     } finally { Date.now = clock; }
     assert.equal(elements.get('prompt').value, 'Keep my draft');

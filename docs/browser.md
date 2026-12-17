@@ -13,11 +13,12 @@ up to 32 drafts in memory, dropping the least recently edited when full. Drafts 
 reloads and are cleared on logout. Photos are not part of drafts. An uncertain send keeps the text;
 check the conversation before sending again.
 
-**Recent** is the default. It shows live agents that worked in the last hour, whether you used
-Pi from the terminal or the app. Opening a conversation doesn't count as work. **Idle** and
-**Working** show all agents in that state, regardless of recency. Agents with unknown live status
-don't appear in those two tabs. Changing filters doesn't close the conversation. Captain sessions
-remain first within each filtered list.
+**Recent** is the default. It shows all live agents that worked in the last hour, whether you used
+Pi from the terminal or the app. If none qualify, it shows just the most recently active live
+agent, or the first live agent if none have recorded activity. Opening a conversation doesn't
+count as work. **Idle** and **Working** show all agents in that state, regardless of recency. Agents
+with unknown live status don't appear in those two tabs. Changing filters doesn't close the
+conversation. Captain sessions remain first within each filtered list.
 
 Extension commands execute immediately, not as steering or follow-ups, and accept text arguments
 only.

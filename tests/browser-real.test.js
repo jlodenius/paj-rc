@@ -150,8 +150,8 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
       document.querySelector('#login p:not(.error)') === null];
   })()`), ['# paj-rc', 'none', true, true, true]);
   await evaluate(`document.querySelector('#key').value = ${JSON.stringify(config.pairingKey)}; document.querySelector('#login-form').requestSubmit(); true`);
-  await until(() => evaluate('document.querySelector("#list-empty").textContent.includes("No recent agents") && !document.querySelector("#workspace").hidden'));
-  assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 0);
+  await until(() => evaluate('document.querySelectorAll(".session-card").length === 1 && !document.querySelector("#workspace").hidden'));
+  assert.equal(await evaluate('document.querySelector("#list-empty").hidden'), true);
   await evaluate('document.querySelector("#filter-idle").click(); true');
   await until(() => evaluate('document.querySelectorAll(".session-card").length === 1'));
   assert.equal(await evaluate('document.querySelector(".session-card .agent-model").textContent'), 'gpt-6.1-sol');
@@ -162,7 +162,7 @@ test('real mobile browser filters live sessions, keeps Captain priority and pres
   await evaluate('document.querySelector(".session-card").click(); true');
   await until(() => evaluate('!document.querySelector("#prompt").disabled && document.querySelector(".message.paj")'));
   await evaluate('document.querySelector("#filter-recent").click(); true');
-  assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 0, 'opening is not work');
+  assert.equal(await evaluate('document.querySelectorAll(".session-card").length'), 1, 'opening preserves the fallback');
   state.lastWorkAt = Date.now();
   emit({ type: 'state', state: { ...state } });
   await until(() => evaluate('document.querySelectorAll(".session-card").length === 1'));

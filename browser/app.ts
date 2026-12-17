@@ -742,19 +742,20 @@ function renderSessions() {
   clearTimeout(recentExpiry);
   const now = Date.now();
   let expires = Infinity;
+  let latest: Session | undefined;
+  let latestAt = 0;
   const visible = sessions.filter((session) => {
     if (sessionFilter !== "recent")
       return (
         currentStatus && session.state?.busy === (sessionFilter === "working")
       );
     const at = session.state?.lastWorkAt;
-    if (
-      !Number.isSafeInteger(at) ||
-      at <= 0 ||
-      at > now ||
-      now - at >= recentWindow
-    )
-      return false;
+    if (!Number.isSafeInteger(at) || at <= 0 || at > now) return false;
+    if (at > latestAt) {
+      latest = session;
+      latestAt = at;
+    }
+    if (now - at >= recentWindow) return false;
     expires = Math.min(expires, at + recentWindow);
     return true;
   });
@@ -764,6 +765,8 @@ function renderSessions() {
     Number.isFinite(expires)
   )
     recentExpiry = setTimeout(renderSessions, expires - now);
+  if (sessionFilter === "recent" && !visible.length && sessions.length)
+    visible.push(latest ?? sessions[0]);
   const ordered = visible.sort(
     (left, right) =>
       Number(right.captain === true) - Number(left.captain === true),
@@ -816,7 +819,7 @@ function renderSessions() {
   empty.hidden = visible.length !== 0;
   const message =
     sessionFilter === "recent"
-      ? "No recent agents. Choose Idle or Working to find other sessions."
+      ? "No live agents."
       : !currentStatus
         ? "Session status is unavailable."
         : sessionFilter === "working"
